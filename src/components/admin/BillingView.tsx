@@ -1,0 +1,291 @@
+'use client';
+
+import { useState, useMemo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import ledgerService from '@/services/ledgerService';
+import { useAuth } from '@/context/AuthContext';
+import { FileText, Search, Printer, CheckCircle, IndianRupee } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
+
+function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export default function BillingView() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+
+  const [search, setSearch] = useState('');
+  const [refFilter, setRefFilter] = useState('all');
+  const [payingId, setPayingId] = useState<string | null>(null);
+
+  const { data: transactions = [], isLoading: txLoading } = useQuery<any[]>({
+    queryKey: ['admin-billing-tx'],
+    queryFn: () => ledgerService.getTransactions()
+  });
+
+  const summary = useMemo(() => {
+    const collected = transactions
+      .filter((t) => t.direction === 'debit' && t.status === 'completed')
+      .reduce((s, t) => s + (parseFloat(t.amount) || 0), 0);
+    const paidOut = transactions
+      .filter((t) => t.direction === 'credit' && t.status === 'completed')
+      .reduce((s, t) => s + (parseFloat(t.amount) || 0), 0);
+    const pendingCount = transactions.filter((t) => t.status === 'pending').length;
+    return { collected, paidOut, pendingCount };
+  }, [transactions]);
+
+  const handleMarkPaid = async (txId: string) => {
+    setPayingId(txId);
+    try {
+      await ledgerService.processPayment(txId, user?.id);
+      toast.success('Payment marked completed');
+      queryClient.invalidateQueries({ queryKey: ['admin-billing-tx'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+    } catch (err: any) {
+      toast.error(err.message || 'Payment update failed');
+    } finally {
+      setPayingId(null);
+    }
+  };
+
+  const handlePrintInvoice = (tx: any) => {
+    const totalRowColor = tx.direction === 'credit' ? '#15803d' : '#b91c1c';
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) return;
+    const customerName = tx.farmer_name || tx.description?.split(' - ')?.[1] || 'Farmer';
+    const invoiceNumber = tx.invoice_number || `INV-${String(tx.id || '').slice(0, 8)}`;
+
+    printWindow.document.write(`
+      <html>
+        <head>
+          <title>Invoice - ${escapeHtml(invoiceNumber)}</title>
+          <style>
+            body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; padding: 40px; color: #333; max-width: 800px; margin: auto; }
+            .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #16a34a; padding-bottom: 20px; margin-bottom: 30px; }
+            .logo { font-size: 24px; font-weight: bold; color: #16a34a; display: flex; align-items: center; gap: 10px; }
+            .logo img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; object-position: center; }
+            .invoice-title { font-size: 28px; font-weight: bold; color: #1f2937; }
+            .details-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 40px; }
+            .detail-box { background: #f8fafc; padding: 15px; border-radius: 8px; border: 1px solid #f1f5f9; }
+            .label { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 5px; }
+            .value { font-size: 14px; font-weight: 600; color: #0f172a; }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 30px; }
+            th { text-align: left; padding: 12px; background: #f1f5f9; color: #475569; font-size: 11px; text-transform: uppercase; }
+            td { padding: 12px; border-bottom: 1px solid #e2e8f0; font-size: 14px; }
+            .total-row { text-align: right; font-size: 18px; font-weight: bold; color: ${totalRowColor}; padding-top: 20px; }
+            .footer { text-align: center; color: #64748b; font-size: 12px; margin-top: 50px; border-top: 1px solid #e2e8f0; padding-top: 20px; }
+          </style>
+        </head>
+        <body>
+          <div class="header">
+            <div class="logo"><img src="${BRAND_LOGO_DATA_URI}" alt="${escapeHtml(BRAND_NAME)}" />${escapeHtml(BRAND_NAME)}</div>
+            <div class="invoice-title">BILL / RECEIPT</div>
+          </div>
+
+          <div class="details-grid">
+            <div class="detail-box">
+              <div class="label">Bill Number</div>
+              <div class="value">${escapeHtml(invoiceNumber)}</div>
+              <div class="label" style="margin-top: 10px;">Date / Time</div>
+              <div class="value">${escapeHtml(new Date(tx.created_at || Date.now()).toLocaleString('en-IN'))}</div>
+            </div>
+            <div class="detail-box">
+              <div class="label">Customer / Farmer</div>
+              <div class="value">${escapeHtml(customerName)}</div>
+              <div class="label" style="margin-top: 10px;">Status</div>
+              <div class="value">${escapeHtml((tx.status || 'pending').toUpperCase())}</div>
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Billing Item / Description</th>
+                <th>Type</th>
+                <th style="text-align: right;">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>${escapeHtml(tx.description || tx.reference_type || 'Transaction')}</strong></td>
+                <td><span style="text-transform: uppercase; font-weight: 500;">${tx.direction === 'credit' ? 'Payout' : 'Charge'}</span></td>
+                <td style="text-align: right; font-weight: 600;">₹${parseFloat(tx.amount || 0).toLocaleString('en-IN')}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="total-row">
+            ${tx.direction === 'credit' ? 'Total Paid Out' : 'Total Amount'}: ₹${parseFloat(tx.amount || 0).toLocaleString('en-IN')}
+          </div>
+
+          <div class="footer">
+            Thank you for choosing ${escapeHtml(BRAND_NAME)}!<br>
+            <small>This is a system-generated electronic billing statement.</small>
+          </div>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => {
+      printWindow.print();
+      printWindow.close();
+    }, 250);
+  };
+
+  const filteredTx = transactions.filter((t: any) => {
+    const matchType = refFilter === 'all' || t.reference_type === refFilter;
+    const name = t.farmer_name || t.description || '';
+    const matchSearch =
+      !search ||
+      name.toLowerCase().includes(search.toLowerCase()) ||
+      t.invoice_number?.toLowerCase().includes(search.toLowerCase());
+    return matchType && matchSearch;
+  });
+
+  return (
+    <div className="animate-fade-in">
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Billing &amp; Invoices</h1>
+          <p className="page-subtitle">Official FastAPI transaction invoices from Seed Purchases, Grain Sale payouts, and Billing records</p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+        <div className="glass-card p-5 flex items-center justify-between border-l-4 border-l-blue-500">
+          <div>
+            <p className="text-xs font-semibold text-gray-500 uppercase">Seed Receipts</p>
+            <p className="text-2xl font-bold text-gray-800 mt-1">₹{summary.collected.toLocaleString('en-IN')}</p>
+          </div>
+          <IndianRupee size={22} className="text-blue-500" />
+        </div>
+        <div className="glass-card p-5 flex items-center justify-between border-l-4 border-l-green-500">
+          <div>
+            <p className="text-xs font-semibold text-gray-500 uppercase">Farmer Payouts</p>
+            <p className="text-2xl font-bold text-gray-800 mt-1">₹{summary.paidOut.toLocaleString('en-IN')}</p>
+          </div>
+          <FileText size={22} className="text-green-500" />
+        </div>
+        <div className="glass-card p-5 flex items-center justify-between border-l-4 border-l-amber-500">
+          <div>
+            <p className="text-xs font-semibold text-gray-500 uppercase">Pending Settlement</p>
+            <p className="text-2xl font-bold text-gray-800 mt-1">{summary.pendingCount}</p>
+          </div>
+          <CheckCircle size={22} className="text-amber-500" />
+        </div>
+      </div>
+
+      <div className="glass-card p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div className="tab-nav mb-0 flex-shrink-0">
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'seed_purchase', label: 'Seed Purchases' },
+              { id: 'grain_sale', label: 'Grain Sales' },
+              { id: 'billing', label: 'Billing' },
+            ].map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => setRefFilter(tab.id)}
+                className={`tab-btn ${refFilter === tab.id ? 'active' : ''}`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <div className="relative w-full sm:w-64">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search by farmer or invoice..."
+              className="input-field pl-8 py-1.5 text-xs"
+            />
+          </div>
+        </div>
+
+        <div className="table-container max-h-[550px] overflow-y-auto">
+          <table className="data-table text-xs">
+            <thead>
+              <tr>
+                <th>Invoice #</th>
+                <th>Farmer</th>
+                <th>Type</th>
+                <th>Amount</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {txLoading ? (
+                <tr>
+                  <td colSpan={6} className="text-center py-8">
+                    <div className="w-6 h-6 border-2 border-primary-200 border-t-primary-600 rounded-full animate-spin mx-auto" />
+                  </td>
+                </tr>
+              ) : filteredTx.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="text-center py-8 text-gray-400">
+                    No billing transactions found.
+                  </td>
+                </tr>
+              ) : (
+                filteredTx.map((t: any) => {
+                  const custName = t.farmer_name || t.description?.split(' - ')?.[1]?.split(' (')?.[0] || 'Farmer';
+                  const inv = t.invoice_number || `INV-${String(t.id || '').slice(0, 8)}`;
+                  return (
+                    <tr key={t.id}>
+                      <td className="font-bold text-gray-800">{inv}</td>
+                      <td>
+                        <p className="font-medium text-gray-700">{custName}</p>
+                        <p className="text-[10px] text-gray-400">{new Date(t.created_at).toLocaleDateString('en-IN')}</p>
+                      </td>
+                      <td className="capitalize text-gray-600">{(t.reference_type || 'ledger').replace('_', ' ')}</td>
+                      <td className={`font-semibold ${t.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
+                        {t.direction === 'credit' ? '+' : '-'} ₹{parseFloat(t.amount || 0).toLocaleString('en-IN')}
+                      </td>
+                      <td>
+                        <span className={`badge ${t.status === 'completed' ? 'badge-green' : t.status === 'failed' ? 'badge-red' : 'badge-yellow'}`}>
+                          {t.status}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => handlePrintInvoice(t)}
+                            className="p-1.5 rounded-lg bg-gray-100 hover:bg-primary-50 text-gray-500 hover:text-primary-600 transition-all"
+                            title="Print Invoice"
+                          >
+                            <Printer size={13} />
+                          </button>
+                          {t.status === 'pending' && (
+                            <button
+                              onClick={() => handleMarkPaid(t.id)}
+                              disabled={payingId === t.id}
+                              className="px-2 py-1 rounded-lg bg-green-600 text-white text-[11px] font-semibold hover:bg-green-700 disabled:opacity-50"
+                            >
+                              {payingId === t.id ? '...' : 'Mark Paid'}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

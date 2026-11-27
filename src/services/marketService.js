@@ -1,0 +1,25 @@
+import { apiClient } from '../lib/api/client';
+import { API_ENDPOINTS } from '../lib/api/config';
+
+export const marketService = {
+  async getRates() {
+    const res = await apiClient.get(API_ENDPOINTS.MARKET_RATES.LIST_CREATE);
+    return Array.isArray(res) ? res : res?.data || [];
+  },
+
+  async setRate(rateData, adminId) {
+    const { crop_type, grade, price_per_kg, effective_date } = rateData;
+    return await apiClient.post(API_ENDPOINTS.MARKET_RATES.LIST_CREATE, {
+      crop_type,
+      grade,
+      price_per_kg: parseFloat(price_per_kg),
+      effective_date: effective_date || new Date().toISOString().split('T')[0]
+    });
+  },
+
+  async updateRate(rateId, rateData, adminId) {
+    return await this.setRate(rateData, adminId);
+  }
+};
+
+export default marketService;

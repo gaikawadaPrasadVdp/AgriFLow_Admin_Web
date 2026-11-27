@@ -1,0 +1,590 @@
+'use client';
+
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import managerService from '@/services/managerService';
+import adminService from '@/services/adminService';
+import { Wheat, Search, CheckCircle, X, Plus, ClipboardCheck, Edit2, IndianRupee } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { useAuth } from '@/context/AuthContext';
+import { quintalsToKg, kgToQuintals } from '@/utils/units';
+
+const GRAIN_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane'];
+
+export default function GrainSalesAdminView() {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [showLogModal, setShowLogModal] = useState(false);
+  const [selectedSale, setSelectedSale] = useState<any>(null);
+  const [reviewTarget, setReviewTarget] = useState<any>(null);
+  const [reviewForm, setReviewForm] = useState({ good_qty: '', bad_qty: '0', rejection_reason: '', approve: true });
+  const [yieldTarget, setYieldTarget] = useState<any>(null);
+  const [yieldForm, setYieldForm] = useState({ good_qty: '', waste_qty: '0' });
+  const [payTarget, setPayTarget] = useState<any>(null);
+  const [payRef, setPayRef] = useState('');
+  const [actionLoading, setActionLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    farmer_id: '',
+    grain_type: 'Rice',
+    grade: 'A',
+    raw_material_kg: '',
+    good_material_kg: '',
+    wastage_kg: ''
+  });
+
+  const { data: salesData, isLoading: loading } = useQuery<any>({
+    queryKey: ['admin-grain-sales'],
+    queryFn: () => managerService.getGrainSales()
+  });
+  const sales = Array.isArray(salesData) ? salesData : (salesData?.sales || []);
+
+  const { data: farmersData, isLoading: farmersLoading } = useQuery<any>({
+    queryKey: ['admin-farmers'],
+    queryFn: () => adminService.getFarmers()
+  });
+  const farmers = Array.isArray(farmersData) ? farmersData : (farmersData?.farmers || []);
+
+  const invalidateGrainQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ['admin-grain-sales'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-transactions'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+  };
+
+  const openReviewModal = (sale: any, approve = true) => {
+    const rawQ = kgToQuintals(sale.raw_material_kg || 0, 2);
+    const defaultGood = sale.good_material_kg > 0 ? kgToQuintals(sale.good_material_kg, 2) : rawQ;
+    const defaultBad = kgToQuintals(sale.wastage_kg || 0, 2);
+    setReviewTarget(sale);
+    setReviewForm({
+      good_qty: String(defaultGood),
+      bad_qty: String(defaultBad),
+      rejection_reason: '',
+      approve,
+    });
+  };
+
+  const handleReviewSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewTarget) return;
+    const goodKg = quintalsToKg(parseFloat(reviewForm.good_qty) || 0);
+    const badKg = quintalsToKg(parseFloat(reviewForm.bad_qty) || 0);
+    if (goodKg < 0 || badKg < 0) return toast.error('Quantities cannot be negative');
+    if (reviewForm.approve && goodKg <= 0) return toast.error('Good quantity must be greater than 0 to approve');
+    if (!reviewForm.approve && !reviewForm.rejection_reason.trim()) {
+      return toast.error('Please enter a rejection reason');
+    }
+
+    setActionLoading(true);
+    try {
+      await managerService.reviewGrainSale(reviewTarget.id, {
+        booking_slot_id: reviewTarget.booking_slot_id || null,
+        good_quantity_kg: goodKg,
+        bad_quantity_kg: badKg,
+        rejection_reason: reviewForm.rejection_reason.trim() || null,
+        approve: reviewForm.approve,
+      });
+      toast.success(reviewForm.approve ? 'Grain sale approved!' : 'Grain sale rejected');
+      setReviewTarget(null);
+      setSelectedSale(null);
+      invalidateGrainQueries();
+    } catch (err: any) {
+      toast.error(err.message || 'Review failed');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const openYieldModal = (sale: any) => {
+    setYieldTarget(sale);
+    setYieldForm({
+      good_qty: String(kgToQuintals(sale.good_material_kg || 0, 2)),
+      waste_qty: String(kgToQuintals(sale.wastage_kg || 0, 2)),
+    });
+  };
+
+  const handleYieldSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!yieldTarget) return;
+    const goodKg = quintalsToKg(parseFloat(yieldForm.good_qty) || 0);
+    const wasteKg = quintalsToKg(parseFloat(yieldForm.waste_qty) || 0);
+    if (goodKg < 0 || wasteKg < 0) return toast.error('Quantities cannot be negative');
+
+    setActionLoading(true);
+    try {
+      await managerService.editYield(yieldTarget.id, goodKg, wasteKg);
+      toast.success(t('yield_updated_success', 'Yield updated successfully!'));
+      setYieldTarget(null);
+      setSelectedSale(null);
+      invalidateGrainQueries();
+    } catch (err: any) {
+      toast.error(err.message || t('failed_to_update_yield', 'Failed to update yield'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const openPayModal = (sale: any) => {
+    setPayTarget(sale);
+    setPayRef('');
+  };
+
+  const handlePaySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payTarget) return;
+    setActionLoading(true);
+    try {
+      await managerService.payGrainSale(payTarget.id, payRef.trim() || undefined, user?.id);
+      toast.success(t('farmer_paid_successfully', 'Farmer paid successfully!'));
+      setPayTarget(null);
+      setSelectedSale(null);
+      invalidateGrainQueries();
+    } catch (err: any) {
+      toast.error(err.message || t('payment_failed', 'Payment failed'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleLogCrop = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.farmer_id || !form.raw_material_kg || !form.good_material_kg) {
+      return toast.error('Please fill all required fields');
+    }
+    
+    const rawQty = parseFloat(form.raw_material_kg) || 0;
+    const goodQty = parseFloat(form.good_material_kg) || 0;
+    const wastageQty = parseFloat(form.wastage_kg) || 0;
+
+    if (Math.abs((goodQty + wastageQty) - rawQty) > 0.01) {
+      return toast.error('Good Quantity + Wastage must equal Total Raw Material');
+    }
+
+    setSaving(true);
+    try {
+      await managerService.procureCrop({
+        farmer_id: form.farmer_id,
+        grain_type: form.grain_type,
+        grade: form.grade,
+        raw_material_kg: quintalsToKg(rawQty),
+        good_material_kg: quintalsToKg(goodQty),
+        wastage_kg: quintalsToKg(wastageQty)
+      }, user?.id);
+      toast.success('Crop procurement logged successfully!');
+      setShowLogModal(false);
+      setForm({ farmer_id: '', grain_type: 'Rice', grade: 'A', raw_material_kg: '', good_material_kg: '', wastage_kg: '' });
+      queryClient.invalidateQueries({ queryKey: ['admin-grain-sales'] });
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to log crop');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const filtered = sales.filter((s: any) => {
+    const matchFilter = filter === 'all' || s.status === filter;
+    const matchSearch = !search ||
+      s.farmer_name?.toLowerCase().includes(search.toLowerCase()) ||
+      s.farmer_phone?.includes(search) ||
+      s.grain_type?.toLowerCase().includes(search.toLowerCase());
+    return matchFilter && matchSearch;
+  });
+
+  const statusBadge = (s: string) => (
+    {
+      pending: 'badge-yellow',
+      received: 'badge-purple',
+      approved: 'badge-green',
+      paid: 'badge-blue',
+      rejected: 'badge-red',
+    }[s] || 'badge-gray'
+  );
+
+  const statusTabs = ['all', 'pending', 'received', 'approved', 'paid', 'rejected'];
+  const statusCounts: Record<string, number> = {
+    all: sales.length,
+    pending: sales.filter((s: any) => s.status === 'pending').length,
+    received: sales.filter((s: any) => s.status === 'received').length,
+    approved: sales.filter((s: any) => s.status === 'approved').length,
+    paid: sales.filter((s: any) => s.status === 'paid').length,
+    rejected: sales.filter((s: any) => s.status === 'rejected').length,
+  };
+
+  return (
+    <div className="animate-fade-in">
+      <div className="page-header flex justify-between items-center">
+        <div>
+          <h1 className="page-title">{t('grain_sales', 'Grain Sales & Procurement')}</h1>
+          <p className="page-subtitle">Review farmer grain offers, log procurement, edit yield, and issue payouts.</p>
+        </div>
+        <button onClick={() => setShowLogModal(true)} className="btn-primary flex items-center gap-2">
+          <Plus size={16} /> Log Received Crop
+        </button>
+      </div>
+
+      <div className="flex flex-col sm:flex-row gap-3 mb-5">
+        <div className="relative flex-1">
+          <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t("search_farmer_grain")} className="input-field pl-10" />
+        </div>
+        <div className="tab-nav mb-0 flex-shrink-0 overflow-x-auto">
+          {statusTabs.map(s => (
+            <button key={s} className={`tab-btn capitalize ${filter === s ? 'active' : ''}`} onClick={() => setFilter(s)}>
+              {s}
+              {statusCounts[s] > 0 && (
+                <span className={`ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${filter === s ? 'bg-white/30 text-white' : 'bg-gray-200 text-gray-600'}`}>
+                  {statusCounts[s]}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="glass-card overflow-hidden">
+        {/* Mobile cards */}
+        <div className="sm:hidden divide-y divide-gray-100">
+          {loading ? (
+            <div className="py-10 flex justify-center"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" /></div>
+          ) : filtered.length === 0 ? (
+            <p className="text-center py-10 text-gray-400">No procurements found.</p>
+          ) : filtered.map((s: any) => (
+            <div key={s.id} onClick={() => setSelectedSale(s)} className="w-full text-left px-4 py-3 hover:bg-gray-50 cursor-pointer space-y-2">
+              <div className="flex justify-between items-start">
+                <div>
+                  <p className="font-semibold text-gray-800 text-sm">{s.farmer_name}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{s.grain_type} · Grade {s.grade} {s.farmer_phone ? `· ${s.farmer_phone}` : ''}</p>
+                </div>
+                <span className={`badge ${statusBadge(s.status)}`}>{s.status}</span>
+              </div>
+              <div className="flex justify-between text-xs text-gray-500">
+                <span>{kgToQuintals(s.good_material_kg || s.raw_material_kg, 1)} Quintals {s.good_material_kg > 0 ? 'good' : 'offered'}</span>
+                <span className="font-semibold text-gray-700">₹{(s.total_amount || 0).toLocaleString('en-IN')}</span>
+              </div>
+              <div className="flex gap-2 flex-wrap pt-1" onClick={e => e.stopPropagation()}>
+                {(s.status === 'pending' || s.status === 'received') && (
+                  <button onClick={() => openReviewModal(s, true)} className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-primary-50 text-primary-700 hover:bg-primary-100 flex items-center gap-1">
+                    <ClipboardCheck size={12} /> {t('review', 'Review')}
+                  </button>
+                )}
+                {(s.status === 'received' || s.status === 'approved') && (
+                  <>
+                    <button onClick={() => openYieldModal(s)} className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 flex items-center gap-1">
+                      <Edit2 size={12} /> {t('edit_yield', 'Edit Yield')}
+                    </button>
+                    <button onClick={() => openPayModal(s)} className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-green-600 text-white hover:bg-green-700 flex items-center gap-1">
+                      <IndianRupee size={12} /> {t('pay_farmer', 'Pay Farmer')}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+        {/* Desktop table */}
+        <div className="hidden sm:block table-container">
+          <table className="data-table">
+            <thead><tr>
+              <th>{t("farmer")}</th><th>{t("grain_grade")}</th><th>Good Qty (Quintals)</th><th>{t("est_amount")}</th><th>{t("status")}</th><th>{t("date")}</th><th>{t("action")}</th>
+            </tr></thead>
+            <tbody>
+              {loading ? <tr><td colSpan={7} className="text-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin mx-auto" /></td></tr>
+                : filtered.length === 0 ? <tr><td colSpan={7} className="text-center py-10 text-gray-400">No procurements found.</td></tr>
+                  : filtered.map((s: any) => (
+                    <tr key={s.id} onClick={() => setSelectedSale(s)} className="cursor-pointer hover:bg-gray-50 transition-colors">
+                      <td>
+                        <div>
+                          <p className="font-semibold text-gray-800">{s.farmer_name}</p>
+                          {s.farmer_phone && <p className="text-xs text-gray-400">{s.farmer_phone}</p>}
+                        </div>
+                      </td>
+                      <td>
+                        <span className="font-semibold">{s.grain_type}</span>
+                        <span className="ml-2 badge bg-gray-100 text-gray-600">{t('grade')} {s.grade}</span>
+                      </td>
+                      <td className="text-green-600 font-semibold">
+                        {kgToQuintals(s.good_material_kg || s.raw_material_kg, 1)}
+                        {s.good_material_kg === 0 && s.raw_material_kg > 0 && <span className="ml-1 text-[10px] text-gray-400">(offered)</span>}
+                      </td>
+                      <td className="font-bold">₹{(s.total_amount || 0).toLocaleString('en-IN')}</td>
+                      <td><span className={`badge ${statusBadge(s.status)}`}>{s.status}</span></td>
+                      <td className="text-xs">{new Date(s.created_at).toLocaleDateString('en-IN')}</td>
+                      <td onClick={e => e.stopPropagation()}>
+                        <div className="flex gap-1.5 items-center flex-wrap">
+                          {(s.status === 'pending' || s.status === 'received') && (
+                            <button onClick={() => openReviewModal(s, true)} className="text-xs bg-primary-50 text-primary-700 hover:bg-primary-100 font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1">
+                              <ClipboardCheck size={12} /> {t('review', 'Review')}
+                            </button>
+                          )}
+                          {(s.status === 'received' || s.status === 'approved') && (
+                            <>
+                              <button onClick={() => openYieldModal(s)} className="text-xs bg-amber-50 text-amber-700 hover:bg-amber-100 font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1">
+                                <Edit2 size={12} /> {t('edit_yield', 'Edit Yield')}
+                              </button>
+                              <button onClick={() => openPayModal(s)} className="text-xs bg-green-600 text-white hover:bg-green-700 font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1">
+                                <IndianRupee size={12} /> {t('pay_farmer', 'Pay')}
+                              </button>
+                            </>
+                          )}
+                          {s.status === 'paid' && (
+                            <span className="text-xs text-blue-600 font-semibold bg-blue-50 px-2 py-1 rounded flex items-center gap-1">
+                              <CheckCircle size={12} /> Paid
+                            </span>
+                          )}
+                          {s.status === 'rejected' && (
+                            <span className="text-xs text-red-600 font-semibold bg-red-50 px-2 py-1 rounded">Rejected</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {showLogModal && (
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => setShowLogModal(false)}>
+          <div className="modal-content w-full mx-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <div className="flex items-center gap-3"><div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center"><Wheat size={20} className="text-amber-600" /></div><div><h3 className="font-bold text-gray-800">Log Received Crop</h3></div></div>
+              <button onClick={() => setShowLogModal(false)} className="btn-icon"><X size={18} /></button>
+            </div>
+            <form id="log-crop-form" onSubmit={handleLogCrop} className="modal-body space-y-4">
+              
+              <div>
+                <label className="label">Farmer *</label>
+                <select value={form.farmer_id} onChange={e => setForm(f => ({ ...f, farmer_id: e.target.value }))} className="input-field" required>
+                  <option value="">{farmersLoading ? 'Loading farmers...' : '-- Select Farmer --'}</option>
+                  {farmers.filter((f: any) => f.status === 'active').map((f: any) => (
+                    <option key={f.id} value={f.id}>{f.name} ({f.phone})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="label">Crop Type *</label>
+                  <select value={form.grain_type} onChange={e => setForm(f => ({ ...f, grain_type: e.target.value }))} className="input-field" required>
+                    {GRAIN_TYPES.map(g => <option key={g} value={g}>{g}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="label">Grade *</label>
+                  <select value={form.grade} onChange={e => setForm(f => ({ ...f, grade: e.target.value }))} className="input-field" required>
+                    {['A', 'B', 'C'].map(g => <option key={g} value={g}>Grade {g}</option>)}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-4">
+                <div>
+                  <label className="label">Total Raw Qty (Quintals) *</label>
+                  <input type="number" step="0.1" min="0.1" value={form.raw_material_kg} onChange={e => {
+                    const raw = e.target.value;
+                    setForm(f => {
+                      const good = parseFloat(f.good_material_kg) || 0;
+                      const r = parseFloat(raw) || 0;
+                      return { ...f, raw_material_kg: raw, wastage_kg: (r - good) > 0 ? (r - good).toFixed(2) : '0' };
+                    });
+                  }} className="input-field" placeholder="e.g. 10" required />
+                </div>
+                <div>
+                  <label className="label">Good Qty (Quintals) *</label>
+                  <input type="number" step="0.1" min="0" value={form.good_material_kg} onChange={e => {
+                    const good = e.target.value;
+                    setForm(f => {
+                      const raw = parseFloat(f.raw_material_kg) || 0;
+                      const g = parseFloat(good) || 0;
+                      return { ...f, good_material_kg: good, wastage_kg: (raw - g) > 0 ? (raw - g).toFixed(2) : '0' };
+                    });
+                  }} className="input-field" placeholder="e.g. 9.5" required />
+                </div>
+                <div>
+                  <label className="label">Wastage (Quintals)</label>
+                  <input type="number" step="0.1" min="0" value={form.wastage_kg} onChange={e => setForm(f => ({ ...f, wastage_kg: e.target.value }))} className="input-field" placeholder="e.g. 0.5" />
+                </div>
+              </div>
+
+            </form>
+            <div className="modal-footer">
+              <button type="button" onClick={() => setShowLogModal(false)} className="btn-ghost">{t("cancel")}</button>
+              <button type="submit" form="log-crop-form" disabled={saving || !form.raw_material_kg || !form.good_material_kg} className="btn-primary flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                {saving ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <CheckCircle size={16} />}{saving ? t('processing') : 'Log Crop'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedSale && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center px-4" onClick={() => setSelectedSale(null)}>
+          <div className="bg-white w-full max-w-md rounded-2xl p-5 space-y-4 max-h-[80vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="flex justify-between items-center">
+              <h3 className="font-bold text-gray-800">Procurement Details</h3>
+              <button onClick={() => setSelectedSale(null)} className="btn-icon"><X size={18} /></button>
+            </div>
+            {[
+              ['Farmer', selectedSale.farmer_name],
+              ['Farmer Phone', selectedSale.farmer_phone || '-'],
+              ['Farmer Address', selectedSale.farmer_address || '-'],
+              ['Crop Type', selectedSale.grain_type],
+              ['Grade', `Grade ${selectedSale.grade}`],
+              ['Raw Material', `${kgToQuintals(selectedSale.raw_material_kg, 1)} Quintals`],
+              ['Good Qty', `${kgToQuintals(selectedSale.good_material_kg, 1)} Quintals`],
+              ['Wastage', `${kgToQuintals(selectedSale.wastage_kg || 0, 1)} Quintals`],
+              ...(selectedSale.offered_price_per_kg ? [['Offered Rate', `₹${selectedSale.offered_price_per_kg}/kg`]] : []),
+              ...(selectedSale.price_per_kg ? [['Approved Rate', `₹${selectedSale.price_per_kg}/kg`]] : []),
+              ['Est. Amount', `₹${(selectedSale.total_amount || 0).toLocaleString('en-IN')}`],
+              ...(selectedSale.notes ? [['Notes', selectedSale.notes]] : []),
+              ['Date', new Date(selectedSale.created_at).toLocaleDateString('en-IN')],
+            ].map(([label, value]) => value && (
+              <div key={label} className="flex justify-between text-sm py-1 border-b border-gray-50">
+                <span className="text-gray-500">{label}</span>
+                <span className="font-medium text-gray-800 text-right">{value}</span>
+              </div>
+            ))}
+            <div className="flex justify-between text-sm items-center pt-1">
+              <span className="text-gray-500">Status</span>
+              <span className={`badge ${statusBadge(selectedSale.status)}`}>{selectedSale.status}</span>
+            </div>
+            <div className="flex gap-2 pt-2">
+              {(selectedSale.status === 'pending' || selectedSale.status === 'received') && (
+                <button onClick={() => openReviewModal(selectedSale, true)} className="btn-primary flex-1 text-sm py-2">
+                  {t('review', 'Review & Approve/Reject')}
+                </button>
+              )}
+              {(selectedSale.status === 'received' || selectedSale.status === 'approved') && (
+                <>
+                  <button onClick={() => openYieldModal(selectedSale)} className="btn-ghost flex-1 text-sm py-2 border border-amber-200 text-amber-700">
+                    {t('edit_yield', 'Edit Yield')}
+                  </button>
+                  <button onClick={() => openPayModal(selectedSale)} className="flex-1 text-sm py-2 bg-green-600 hover:bg-green-700 text-white rounded-xl font-semibold">
+                    {t('pay_farmer', 'Pay Farmer')}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {reviewTarget && (
+        <div className="modal-overlay" onClick={() => setReviewTarget(null)}>
+          <div className="modal-content max-w-md w-full mx-3" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3 className="font-bold text-gray-800">{t('review', 'Review Grain Sale')}</h3>
+                <p className="text-xs text-gray-500">{reviewTarget.farmer_name} · {reviewTarget.grain_type} (Grade {reviewTarget.grade})</p>
+              </div>
+              <button onClick={() => setReviewTarget(null)} className="btn-icon"><X size={18} /></button>
+            </div>
+            <form onSubmit={handleReviewSubmit} className="modal-body space-y-4">
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setReviewForm(f => ({ ...f, approve: true }))}
+                  className={`flex-1 py-2 rounded-xl text-sm font-semibold border ${reviewForm.approve ? 'bg-green-600 text-white border-green-600' : 'bg-white text-gray-600 border-gray-200'}`}>
+                  Approve
+                </button>
+                <button type="button" onClick={() => setReviewForm(f => ({ ...f, approve: false }))}
+                  className={`flex-1 py-2 rounded-xl text-sm font-semibold border ${!reviewForm.approve ? 'bg-red-600 text-white border-red-600' : 'bg-white text-gray-600 border-gray-200'}`}>
+                  Reject
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label">Good Quantity (Qtl)</label>
+                  <input type="number" step="0.01" min="0" value={reviewForm.good_qty}
+                    onChange={e => setReviewForm(f => ({ ...f, good_qty: e.target.value }))} className="input-field" required />
+                </div>
+                <div>
+                  <label className="label">Wastage / Bad (Qtl)</label>
+                  <input type="number" step="0.01" min="0" value={reviewForm.bad_qty}
+                    onChange={e => setReviewForm(f => ({ ...f, bad_qty: e.target.value }))} className="input-field" required />
+                </div>
+              </div>
+              {(!reviewForm.approve || parseFloat(reviewForm.bad_qty) > 0) && (
+                <div>
+                  <label className="label">{reviewForm.approve ? 'Rejection / Deduction Note' : 'Rejection Reason *'}</label>
+                  <input value={reviewForm.rejection_reason} onChange={e => setReviewForm(f => ({ ...f, rejection_reason: e.target.value }))}
+                    className="input-field" placeholder="e.g. High moisture / foreign matter" required={!reviewForm.approve} />
+                </div>
+              )}
+              <div className="modal-footer px-0 pb-0">
+                <button type="button" onClick={() => setReviewTarget(null)} className="btn-ghost">{t('cancel')}</button>
+                <button type="submit" disabled={actionLoading} className={reviewForm.approve ? 'btn-primary' : 'px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold'}>
+                  {actionLoading ? t('processing') : (reviewForm.approve ? 'Approve Sale' : 'Reject Sale')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {yieldTarget && (
+        <div className="modal-overlay" onClick={() => setYieldTarget(null)}>
+          <div className="modal-content max-w-md w-full mx-3" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3 className="font-bold text-gray-800">{t('edit_yield', 'Edit Yield')}</h3>
+                <p className="text-xs text-gray-500">{yieldTarget.farmer_name} · {yieldTarget.grain_type}</p>
+              </div>
+              <button onClick={() => setYieldTarget(null)} className="btn-icon"><X size={18} /></button>
+            </div>
+            <form onSubmit={handleYieldSubmit} className="modal-body space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label">Good Seed (Qtl)</label>
+                  <input type="number" step="0.01" min="0" value={yieldForm.good_qty}
+                    onChange={e => setYieldForm(f => ({ ...f, good_qty: e.target.value }))} className="input-field" required />
+                </div>
+                <div>
+                  <label className="label">Wastage (Qtl)</label>
+                  <input type="number" step="0.01" min="0" value={yieldForm.waste_qty}
+                    onChange={e => setYieldForm(f => ({ ...f, waste_qty: e.target.value }))} className="input-field" required />
+                </div>
+              </div>
+              <div className="modal-footer px-0 pb-0">
+                <button type="button" onClick={() => setYieldTarget(null)} className="btn-ghost">{t('cancel')}</button>
+                <button type="submit" disabled={actionLoading} className="btn-primary">
+                  {actionLoading ? t('updating', 'Updating...') : t('update', 'Update')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {payTarget && (
+        <div className="modal-overlay" onClick={() => setPayTarget(null)}>
+          <div className="modal-content max-w-md w-full mx-3" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3 className="font-bold text-gray-800">{t('pay_farmer', 'Pay Farmer')}</h3>
+                <p className="text-xs text-gray-500">{payTarget.farmer_name} · ₹{(payTarget.total_amount || 0).toLocaleString('en-IN')}</p>
+              </div>
+              <button onClick={() => setPayTarget(null)} className="btn-icon"><X size={18} /></button>
+            </div>
+            <form onSubmit={handlePaySubmit} className="modal-body space-y-4">
+              <div>
+                <label className="label">Payment / UPI Reference (Optional)</label>
+                <input value={payRef} onChange={e => setPayRef(e.target.value)} className="input-field" placeholder="e.g. UTR-98234123 or Cash voucher" />
+              </div>
+              <div className="modal-footer px-0 pb-0">
+                <button type="button" onClick={() => setPayTarget(null)} className="btn-ghost">{t('cancel')}</button>
+                <button type="submit" disabled={actionLoading} className="px-4 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold">
+                  {actionLoading ? t('processing') : t('pay_farmer', 'Confirm Payment')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
