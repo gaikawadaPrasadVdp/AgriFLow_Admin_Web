@@ -101,6 +101,13 @@ export const API_ENDPOINTS = {
     LIST_CREATE: '/market-rates',
     PUBLIC: '/public/market-rates',
   },
+  // Public Website
+  PUBLIC: {
+    STATS: '/public/stats',
+    MARKET_RATES: '/public/market-rates',
+    SEEDS: '/public/seeds',
+    ENQUIRIES: '/public/enquiries',
+  },
   // Notifications
   NOTIFICATIONS: {
     LIST: '/notifications',
