@@ -19,9 +19,12 @@ export default function BankRequestsView() {
   const [adminNotes, setAdminNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const isSuperAdmin = user?.role === 'super_admin';
+
   const { data, isLoading: loading, isError } = useQuery<any>({
     queryKey: ['bank-change-requests'],
     queryFn: () => managerService.getBankRequests(),
+    enabled: isSuperAdmin,
   });
   const requests = Array.isArray(data) ? data : (data?.requests || []);
 
@@ -72,6 +75,19 @@ export default function BankRequestsView() {
     return (
       <div className="glass-card p-8 text-center text-red-600">
         <p className="font-semibold">Failed to load bank change requests.</p>
+      </div>
+    );
+  }
+
+  if (user && !isSuperAdmin) {
+    return (
+      <div className="animate-fade-in">
+        <div className="page-header">
+          <h1 className="page-title">{t('bank_requests') || 'Bank Change Requests'}</h1>
+        </div>
+        <div className="card p-8 text-center text-sm text-gray-500">
+          Bank change request review is restricted to Super Admins.
+        </div>
       </div>
     );
   }
