@@ -4,16 +4,20 @@ import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
+import { useAuth } from '@/context/AuthContext';
 import { Search, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 
 export default function EventLogsView() {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'super_admin';
   const [search, setSearch] = useState('');
 
   const { data: logs = [], isLoading: loading } = useQuery<any[]>({
     queryKey: ['admin-event-logs'],
+    enabled: isSuperAdmin,
     queryFn: async () => {
       try {
         const data = await adminService.getAuditLogs();
@@ -120,6 +124,19 @@ export default function EventLogsView() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast.success(t('logs_downloaded') || 'Logs downloaded successfully');
   };
+
+  if (user && !isSuperAdmin) {
+    return (
+      <div className="animate-fade-in">
+        <div className="page-header">
+          <h1 className="text-3xl font-bold text-gray-900">{t("event_logs") || "Event Logs"}</h1>
+        </div>
+        <div className="card p-8 text-center text-sm text-gray-500">
+          Audit logs are restricted to Super Admins.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="animate-fade-in">

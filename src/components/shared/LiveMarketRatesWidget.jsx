@@ -2,13 +2,16 @@ import React, { useState } from 'react';
 import { TrendingUp, X, ChevronUp, ChevronDown } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import marketService from '../../services/marketService';
+import { useAuth } from '../../context/AuthContext';
 
 export default function LiveMarketRatesWidget() {
+  const { user } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
 
   const { data: marketRates = [], isLoading } = useQuery({
     queryKey: ['admin-market-rates-widget'],
     queryFn: () => marketService.getRates(),
+    enabled: !!user?.id,
     refetchInterval: 30000,
   });
 

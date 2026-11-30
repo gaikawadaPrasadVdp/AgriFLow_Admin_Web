@@ -307,7 +307,7 @@ const en = {
     pay_now_upi: "Pay Now (UPI)", warehouse_payment_warning: "⚠️ Stock will be reserved for 24 hours. If not paid at the warehouse, the order will be cancelled.", processing: "Processing...",
     all: "All", credit: "Credit", debit: "Debit", no_logs_found: "No transactions to download",
     tx_type: "Type", tx_date: "Date", tx_ref: "Reference", tx_amount: "Amount", tx_status: "Status",
-    payment_processed_successfully: "Payment processed successfully", payment_failed: "Payment failed", pay_farmer: "Pay Farmer",
+    payment_processed_successfully: "Payment processed successfully", payment_failed: "Payment failed", pay_farmer: "Pay Farmer", seed_warehouse_hint: "Where this seed batch is physically stocked.",
     system_overview_desc: "System Overview and KPIs", total_farmers: "Total Farmers", active_farmers: "Active Farmers", active_crop_cycles: "Active Crop Cycles",
     procurement_mtd: "Procurement (MTD)", warehouse_inv: "Warehouse Inv.", total_revenue_mtd: "Total Revenue (MTD)", net_profit_mtd: "Net Profit (MTD)", pending_payments: "Pending Payments",
     visitors_today: "Visitors Today", monthly_revenue: "Monthly Revenue", warehouse_capacity: "Warehouse Capacity", used: "Used", action_required: "Action Required",
