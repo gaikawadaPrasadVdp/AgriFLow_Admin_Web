@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
 import managerService from '@/services/managerService';
 import { useAuth } from '@/context/AuthContext';
-import { Search, Eye, Check, X, UserPlus, Trash2 } from 'lucide-react';
+import { Search, Eye, Check, X, UserPlus, Trash2, Edit2, FileText, Upload, ExternalLink } from 'lucide-react';
 import toast from 'react-hot-toast';
 import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
@@ -22,6 +22,69 @@ export default function FarmersDirectoryView() {
   const [detail, setDetail] = useState<any>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [editTarget, setEditTarget] = useState<any>(null);
+  const [editForm, setEditForm] = useState({
+    name: '', phone: '', email: '', address: '', acres_of_land: '',
+    soil_type: '', irrigation_type: '', primary_crop: '', secondary_crop: ''
+  });
+  const [editSaving, setEditSaving] = useState(false);
+  const [docType, setDocType] = useState<'aadhaar' | 'passbook' | 'land' | 'avatar'>('aadhaar');
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [docUploading, setDocUploading] = useState(false);
+
+  const handleUploadDoc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected || !docFile) {
+      toast.error('Please select a file to upload');
+      return;
+    }
+    setDocUploading(true);
+    try {
+      await adminService.uploadFarmerDocument(selected, docType, docFile);
+      toast.success('KYC document uploaded');
+      setDocFile(null);
+      const docs = await adminService.getFarmerDocuments(selected);
+      setDetail((prev: any) => prev ? { ...prev, documents: docs } : prev);
+    } catch (err: any) {
+      toast.error(err?.message || 'Document upload failed');
+    } finally {
+      setDocUploading(false);
+    }
+  };
+
+  const openEditModal = (farmer: any) => {
+    setEditTarget(farmer);
+    setEditForm({
+      name: farmer.name || '',
+      phone: farmer.phone || '',
+      email: farmer.email || '',
+      address: farmer.address || farmer.farmer_profile?.address || '',
+      acres_of_land: String(farmer.acres_of_land ?? farmer.farmer_profile?.acres_of_land ?? ''),
+      soil_type: farmer.soil_type || farmer.farmer_profile?.soil_type || '',
+      irrigation_type: farmer.irrigation_type || farmer.farmer_profile?.irrigation_type || '',
+      primary_crop: farmer.primary_crop || farmer.farmer_profile?.primary_crop || '',
+      secondary_crop: farmer.secondary_crop || farmer.farmer_profile?.secondary_crop || '',
+    });
+  };
+
+  const handleEditFarmer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    setEditSaving(true);
+    try {
+      await adminService.updateFarmer(editTarget.id, editForm);
+      toast.success('Farmer profile updated successfully!');
+      setEditTarget(null);
+      queryClient.invalidateQueries({ queryKey: ['admin-farmers'] });
+      if (selected === editTarget.id) {
+        loadDetail(editTarget.id);
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update farmer profile');
+    } finally {
+      setEditSaving(false);
+    }
+  };
   
   // Prevent background scrolling when modal is open
   useEffect(() => {
@@ -300,10 +363,17 @@ export default function FarmersDirectoryView() {
                           </div>
                         )}
 
-                        {isSuperAdmin && farmer.status !== 'rejected' && (
-                          <button onClick={e => handleDelete(farmer, e)} className="w-full mt-1 py-2 text-xs rounded-xl bg-red-50 text-red-600 hover:bg-red-100 flex items-center justify-center gap-1 transition-colors">
-                            <Trash2 size={13} /> Reject Farmer
-                          </button>
+                        {isSuperAdmin && (
+                          <div className="flex gap-2 mt-1">
+                            <button onClick={() => openEditModal(farmer)} className="flex-1 py-2 text-xs rounded-xl bg-primary-50 text-primary-700 hover:bg-primary-100 flex items-center justify-center gap-1 transition-colors font-semibold">
+                              <Edit2 size={13} /> Edit Profile
+                            </button>
+                            {farmer.status !== 'rejected' && (
+                              <button onClick={e => handleDelete(farmer, e)} className="flex-1 py-2 text-xs rounded-xl bg-red-50 text-red-600 hover:bg-red-100 flex items-center justify-center gap-1 transition-colors">
+                                <Trash2 size={13} /> Reject Farmer
+                              </button>
+                            )}
+                          </div>
                         )}
 
                         <div className="space-y-2 text-sm">
@@ -333,6 +403,68 @@ export default function FarmersDirectoryView() {
                           <div className="bg-primary-50 rounded-xl p-2"><p className="text-lg font-bold text-primary-700">{detail.crops?.length || 0}</p><p className="text-[10px] text-gray-500">{t("crops")}</p></div>
                           <div className="bg-green-50 rounded-xl p-2"><p className="text-lg font-bold text-green-700">{detail.transactions?.length || 0}</p><p className="text-[10px] text-gray-500">{t("txns")}</p></div>
                           <div className="bg-amber-50 rounded-xl p-2"><p className="text-lg font-bold text-amber-700">{detail.grainSales?.length || 0}</p><p className="text-[10px] text-gray-500">{t("sales")}</p></div>
+                        </div>
+
+                        <div className="mt-4 border-t border-gray-100 pt-3">
+                          <h5 className="text-xs font-bold text-gray-700 mb-2 flex items-center gap-1.5">
+                            <FileText size={13} className="text-primary-600" /> KYC Documents ({detail.documents?.length || 0})
+                          </h5>
+                          {detail.documents?.length > 0 ? (
+                            <div className="space-y-1.5 mb-3">
+                              {detail.documents.map((doc: any) => (
+                                <div key={doc.id} className="bg-gray-50 px-2.5 py-2 rounded-lg flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="text-[11px] font-semibold text-gray-800 uppercase">{doc.document_type}</p>
+                                    <p className="text-[10px] text-gray-400">
+                                      {(doc.size_bytes / 1024).toFixed(1)} KB • {new Date(doc.created_at).toLocaleDateString('en-IN')}
+                                    </p>
+                                  </div>
+                                  {doc.url && (
+                                    <a
+                                      href={doc.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-[11px] font-semibold text-primary-600 hover:text-primary-700 inline-flex items-center gap-1 flex-shrink-0"
+                                    >
+                                      View <ExternalLink size={11} />
+                                    </a>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-gray-400 mb-3">No KYC documents uploaded yet.</p>
+                          )}
+
+                          {isSuperAdmin && (
+                            <form onSubmit={handleUploadDoc} className="bg-gray-50 p-2.5 rounded-xl space-y-2">
+                              <div className="flex gap-2">
+                                <select
+                                  value={docType}
+                                  onChange={e => setDocType(e.target.value as any)}
+                                  className="input-field py-1.5 text-xs flex-1"
+                                >
+                                  <option value="aadhaar">Aadhaar Card</option>
+                                  <option value="passbook">Bank Passbook</option>
+                                  <option value="land">Land Ownership</option>
+                                  <option value="avatar">Profile Photo</option>
+                                </select>
+                                <button
+                                  type="submit"
+                                  disabled={docUploading || !docFile}
+                                  className="btn-primary py-1.5 px-3 text-xs flex items-center gap-1 disabled:opacity-50"
+                                >
+                                  <Upload size={12} /> {docUploading ? '...' : 'Upload'}
+                                </button>
+                              </div>
+                              <input
+                                type="file"
+                                accept=".jpg,.jpeg,.png,.webp,.pdf"
+                                onChange={e => setDocFile(e.target.files?.[0] || null)}
+                                className="block w-full text-[11px] text-gray-500 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100"
+                              />
+                            </form>
+                          )}
                         </div>
 
                         {detail.transactions?.length > 0 && (
@@ -431,6 +563,71 @@ export default function FarmersDirectoryView() {
                 <button type="submit" disabled={regSaving} className="btn-primary flex items-center gap-2">
                   {regSaving ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <UserPlus size={16} />}
                   {regSaving ? 'Registering...' : 'Register Farmer'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Edit Farmer Modal */}
+      {editTarget && (
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => setEditTarget(null)}>
+          <div className="modal-content max-w-lg w-full mx-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Edit Farmer Profile</h3>
+              <button onClick={() => setEditTarget(null)} className="btn-icon"><X size={18} /></button>
+            </div>
+            <form onSubmit={handleEditFarmer}>
+              <div className="modal-body space-y-4">
+                <div>
+                  <label className="label">Full Name *</label>
+                  <input value={editForm.name} onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))} className="input-field" required />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="label">Phone *</label>
+                    <input value={editForm.phone} onChange={e => setEditForm(f => ({ ...f, phone: sanitizeMobileInput(e.target.value) }))} maxLength={10} className="input-field" required />
+                  </div>
+                  <div>
+                    <label className="label">Email</label>
+                    <input type="email" value={editForm.email} onChange={e => setEditForm(f => ({ ...f, email: e.target.value }))} className="input-field" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="label">Address</label>
+                    <input value={editForm.address} onChange={e => setEditForm(f => ({ ...f, address: e.target.value }))} className="input-field" />
+                  </div>
+                  <div>
+                    <label className="label">Acres of Land</label>
+                    <input type="number" step="0.01" min="0" value={editForm.acres_of_land} onChange={e => setEditForm(f => ({ ...f, acres_of_land: e.target.value }))} className="input-field" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="label">Primary Crop</label>
+                    <input value={editForm.primary_crop} onChange={e => setEditForm(f => ({ ...f, primary_crop: e.target.value }))} className="input-field" />
+                  </div>
+                  <div>
+                    <label className="label">Secondary Crop</label>
+                    <input value={editForm.secondary_crop} onChange={e => setEditForm(f => ({ ...f, secondary_crop: e.target.value }))} className="input-field" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="label">Soil Type</label>
+                    <input value={editForm.soil_type} onChange={e => setEditForm(f => ({ ...f, soil_type: e.target.value }))} className="input-field" />
+                  </div>
+                  <div>
+                    <label className="label">Irrigation Type</label>
+                    <input value={editForm.irrigation_type} onChange={e => setEditForm(f => ({ ...f, irrigation_type: e.target.value }))} className="input-field" />
+                  </div>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" onClick={() => setEditTarget(null)} className="btn-ghost">Cancel</button>
+                <button type="submit" disabled={editSaving} className="btn-primary">
+                  {editSaving ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>

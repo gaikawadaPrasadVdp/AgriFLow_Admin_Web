@@ -8,7 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import {
   LayoutDashboard, Users, Package, Warehouse, BarChart2,
   Calendar, MapPin, TrendingUp, Wheat, LogOut, Menu, X,
-  Globe, Shield, User, FileText, DollarSign, ShoppingBag, Database, ClipboardCheck
+  Globe, Shield, User, FileText, DollarSign, ShoppingBag, Database, ClipboardCheck, Landmark, Sprout
 } from 'lucide-react';
 import NotificationCenter from '@/components/shared/NotificationCenter';
 import LiveMarketRatesWidget from '@/components/shared/LiveMarketRatesWidget';
@@ -68,6 +68,8 @@ export default function ManagerDashboardLayout({
   const navItems = [
     { to: `${basePath}`, icon: <LayoutDashboard size={18} />, label: t('dashboard'), end: true, roles: ['manager', 'admin', 'super_admin'] },
     { to: `${basePath}/farmers`, icon: <Users size={18} />, label: t('farmers'), roles: ['manager', 'admin', 'super_admin'] },
+    { to: `${basePath}/bank-requests`, icon: <Landmark size={18} />, label: t('bank_requests', 'Bank Requests'), roles: ['admin', 'super_admin'] },
+    { to: `${basePath}/crops`, icon: <Sprout size={18} />, label: t('crops_cycles', 'Crops & Cycles'), roles: ['manager', 'admin', 'super_admin'] },
     { to: `${basePath}/seeds`, icon: <Package size={18} />, label: t('seeds_inventory'), roles: ['manager', 'admin', 'super_admin'] },
     { to: `${basePath}/seed-purchases`, icon: <ShoppingBag size={18} />, label: t('seed_purchases') || 'Seed Purchases', roles: ['manager', 'admin', 'super_admin'] },
     { to: `${basePath}/warehouse`, icon: <Warehouse size={18} />, label: t('warehouse'), roles: ['manager', 'admin', 'super_admin'] },
@@ -189,8 +191,13 @@ export default function ManagerDashboardLayout({
             <h2 className="text-gray-900 font-bold text-base truncate">{BRAND_NAME}</h2>
           </div>
 
-          <div className="flex-1 min-w-0 hidden sm:block">
+          <div className="flex-1 min-w-0 hidden sm:flex items-center gap-2">
             <span className="text-gray-600 text-sm font-medium truncate">Manager Dashboard</span>
+            {(user as any)?.assigned_region && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                Region: {(user as any).assigned_region}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2 ml-auto flex-shrink-0">
             <div className="relative">

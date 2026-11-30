@@ -7,9 +7,10 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/context/AuthContext';
 import {
   LayoutDashboard, Users, UserCheck, LogOut, Menu, X, Globe, DollarSign,
-  Package, Warehouse, Calendar, MapPin, BarChart2, TrendingUp, Wheat, FileText, User, ShoppingBag, Database, ClipboardCheck
+  Package, Warehouse, Calendar, MapPin, BarChart2, TrendingUp, Wheat, FileText, User, ShoppingBag, Database, ClipboardCheck, Landmark, Sprout
 } from 'lucide-react';
 import NotificationCenter from '@/components/shared/NotificationCenter';
+import LiveMarketRatesWidget from '@/components/shared/LiveMarketRatesWidget';
 import LoadingSpinner from '@/components/shared/LoadingSpinner';
 import { BRAND_NAME } from '@/utils/brandLogo';
 
@@ -65,6 +66,8 @@ export default function SuperAdminDashboardLayout({
     { type: 'header', label: t('operational_portal') || 'Operational Portal' },
     { to: '/admin/dashboard/op', icon: <LayoutDashboard size={18} />, label: t('op_dashboard') || 'Op. Dashboard', end: true },
     { to: '/admin/dashboard/op/farmers', icon: <Users size={18} />, label: t('farmers') },
+    { to: '/admin/dashboard/op/bank-requests', icon: <Landmark size={18} />, label: t('bank_requests', 'Bank Requests') },
+    { to: '/admin/dashboard/op/crops', icon: <Sprout size={18} />, label: t('crops_cycles', 'Crops & Cycles') },
     { to: '/admin/dashboard/op/seeds', icon: <Package size={18} />, label: t('seeds_inventory') },
     { to: '/admin/dashboard/op/seed-purchases', icon: <ShoppingBag size={18} />, label: t('seed_purchases') || 'Seed Purchases' },
     { to: '/admin/dashboard/op/warehouse', icon: <Warehouse size={18} />, label: t('warehouse') },
@@ -242,6 +245,7 @@ export default function SuperAdminDashboardLayout({
             );
           })}
       </nav>
+      <LiveMarketRatesWidget />
     </div>
   );
 }

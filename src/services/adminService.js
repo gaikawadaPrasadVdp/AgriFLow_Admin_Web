@@ -130,6 +130,18 @@ export const adminService = {
     }));
   },
 
+  async getFarmerDocuments(farmerId) {
+    const res = await apiClient.get(API_ENDPOINTS.FARMERS.DOCUMENTS(farmerId));
+    return Array.isArray(res) ? res : (res?.data || []);
+  },
+
+  async uploadFarmerDocument(farmerId, docType, file) {
+    const formData = new FormData();
+    formData.append('doc_type', docType);
+    formData.append('file', file);
+    return await apiClient.upload(API_ENDPOINTS.FARMERS.DOCUMENTS(farmerId), formData);
+  },
+
   async createFarmer(farmerData) {
     return await apiClient.post(API_ENDPOINTS.FARMERS.LIST_CREATE, {
       name: farmerData.name,
@@ -143,11 +155,12 @@ export const adminService = {
   },
 
   async getFarmerDetails(farmerId) {
-    const [res, cropsRes, txRes, salesRes] = await Promise.all([
+    const [res, cropsRes, txRes, salesRes, docsRes] = await Promise.all([
       apiClient.get(API_ENDPOINTS.FARMERS.DETAIL(farmerId)),
       apiClient.get(API_ENDPOINTS.CROPS.LIST_CREATE, { page_size: 100 }).catch(() => []),
       apiClient.get(API_ENDPOINTS.TRANSACTIONS.LIST, { page_size: 100 }).catch(() => []),
-      apiClient.get(API_ENDPOINTS.GRAIN_SALES.LIST_CREATE, { page_size: 100 }).catch(() => [])
+      apiClient.get(API_ENDPOINTS.GRAIN_SALES.LIST_CREATE, { page_size: 100 }).catch(() => []),
+      apiClient.get(API_ENDPOINTS.FARMERS.DOCUMENTS(farmerId)).catch(() => [])
     ]);
     const farmer = {
       ...res,
@@ -167,11 +180,13 @@ export const adminService = {
     const allCrops = Array.isArray(cropsRes) ? cropsRes : (cropsRes?.data || []);
     const allTx = Array.isArray(txRes) ? txRes : (txRes?.data || []);
     const allSales = Array.isArray(salesRes) ? salesRes : (salesRes?.data || []);
+    const documents = Array.isArray(docsRes) ? docsRes : (docsRes?.data || []);
     return {
       farmer,
       crops: allCrops.filter((c) => c.farmer_id === farmerId),
       transactions: allTx.filter((t) => t.farmer_id === farmerId),
-      grainSales: allSales.filter((s) => s.farmer_id === farmerId)
+      grainSales: allSales.filter((s) => s.farmer_id === farmerId),
+      documents
     };
   },
 
@@ -179,6 +194,22 @@ export const adminService = {
     return await apiClient.patch(API_ENDPOINTS.FARMERS.APPROVAL(farmerId), {
       status: 'rejected'
     });
+  },
+
+  async updateFarmer(farmerId, data) {
+    const payload = {};
+    if (data.name !== undefined && data.name !== '') payload.name = data.name;
+    if (data.phone !== undefined && data.phone !== '') payload.phone = data.phone;
+    if (data.email !== undefined) payload.email = data.email || null;
+    if (data.address !== undefined) payload.address = data.address || null;
+    if (data.acres_of_land !== undefined && data.acres_of_land !== '') {
+      payload.acres_of_land = parseFloat(data.acres_of_land);
+    }
+    if (data.soil_type !== undefined) payload.soil_type = data.soil_type || null;
+    if (data.irrigation_type !== undefined) payload.irrigation_type = data.irrigation_type || null;
+    if (data.primary_crop !== undefined) payload.primary_crop = data.primary_crop || null;
+    if (data.secondary_crop !== undefined) payload.secondary_crop = data.secondary_crop || null;
+    return await apiClient.patch(API_ENDPOINTS.FARMERS.DETAIL(farmerId), payload);
   },
 
   // ─── MANAGERS MANAGEMENT ──────────────────────────────────────

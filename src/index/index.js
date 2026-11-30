@@ -362,6 +362,7 @@ const en = {
     active_visible_to_farmers: 'Active (Visible to Farmers)',
     add_new_seed: 'Add New Seed',
     all_farmers: 'All Farmers',
+    bank_requests: 'Bank Change Requests',
     contact: 'Contact',
     credits: 'Credits',
     edit_manager: 'Edit Manager',

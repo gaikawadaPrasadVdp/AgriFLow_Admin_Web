@@ -8,6 +8,8 @@ import adminService from '../../services/adminService';
 import managerService from '../../services/managerService';
 import { useAuth } from '../../context/AuthContext';
 import { CACHE_TIMES } from '../../lib/queryConfig';
+import { apiClient } from '../../lib/api/client';
+import { API_BASE_URL } from '../../lib/api/config';
 
 export default function NotificationCenter() {
   const { user } = useAuth();
@@ -15,6 +17,7 @@ export default function NotificationCenter() {
   const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useState(false);
   const [selectedNotif, setSelectedNotif] = useState(null);
+  const [sseConnected, setSseConnected] = useState(false);
   const dropdownRef = useRef(null);
 
   const notifKey = ['notifications', user?.id];
@@ -22,9 +25,47 @@ export default function NotificationCenter() {
     queryKey: notifKey,
     queryFn: () => notificationService.getNotifications(user.id),
     enabled: !!user?.id,
-    refetchInterval: 30_000, // notifications benefit from feeling live
+    refetchInterval: sseConnected ? false : 30_000,
     ...CACHE_TIMES.REALTIME
   });
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let es = null;
+    let cancelled = false;
+
+    async function connectSSE() {
+      try {
+        const res = await apiClient.post('/events/ticket');
+        const ticket = res?.ticket || res?.data?.ticket;
+        if (!ticket || cancelled) return;
+        const baseUrl = API_BASE_URL.replace(/\/+$/, '');
+        es = new EventSource(`${baseUrl}/events/stream?ticket=${encodeURIComponent(ticket)}`);
+        es.onopen = () => {
+          if (!cancelled) setSseConnected(true);
+        };
+        es.addEventListener('notification.created', () => {
+          queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        });
+        es.addEventListener('data.changed', () => {
+          queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+          queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        });
+        es.onerror = () => {
+          if (!cancelled) setSseConnected(false);
+          es?.close();
+        };
+      } catch {
+        if (!cancelled) setSseConnected(false);
+      }
+    }
+
+    connectSSE();
+    return () => {
+      cancelled = true;
+      es?.close();
+    };
+  }, [user?.id, queryClient]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {

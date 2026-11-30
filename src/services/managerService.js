@@ -12,9 +12,24 @@ export const managerService = {
   },
 
   async getBankRequests() {
-    const res = await apiClient.get(API_ENDPOINTS.FARMERS.BANK_REQUESTS, { page_size: 100 });
+    const [res, farmersRes] = await Promise.all([
+      apiClient.get(API_ENDPOINTS.FARMERS.BANK_REQUESTS, { page_size: 100 }),
+      apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => [])
+    ]);
     const list = Array.isArray(res) ? res : res?.data || [];
-    return { requests: list };
+    const rawFarmers = Array.isArray(farmersRes) ? farmersRes : (farmersRes?.data || []);
+    const farmerList = Array.isArray(rawFarmers) ? rawFarmers : (rawFarmers?.farmers || []);
+    const farmerMap = new Map(farmerList.map((f) => [f.id, f]));
+    return {
+      requests: list.map((r) => {
+        const farmer = farmerMap.get(r.farmer_id);
+        return {
+          ...r,
+          farmer_name: r.farmer_name || farmer?.name || 'Farmer',
+          farmer_phone: r.farmer_phone || farmer?.phone || '',
+        };
+      })
+    };
   },
 
   async reviewBankRequest(requestId, status, notes, adminId) {
@@ -62,6 +77,27 @@ export const managerService = {
           sowing_date: v.sowing_date || crop?.sowing_date || '',
           manager_name: v.manager_name || staff?.name || '',
           manager_phone: v.manager_phone || staff?.phone || '',
+        };
+      })
+    };
+  },
+
+  async getCrops() {
+    const [res, farmersRes] = await Promise.all([
+      apiClient.get(API_ENDPOINTS.CROPS.LIST_CREATE, { page_size: 100 }),
+      apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => [])
+    ]);
+    const list = Array.isArray(res) ? res : res?.data || [];
+    const rawFarmers = Array.isArray(farmersRes) ? farmersRes : (farmersRes?.data || []);
+    const farmerList = Array.isArray(rawFarmers) ? rawFarmers : (rawFarmers?.farmers || []);
+    const farmerMap = new Map(farmerList.map((f) => [f.id, f]));
+    return {
+      crops: list.map((c) => {
+        const farmer = farmerMap.get(c.farmer_id);
+        return {
+          ...c,
+          farmer_name: c.farmer_name || farmer?.name || 'Farmer',
+          farmer_phone: c.farmer_phone || farmer?.phone || '',
         };
       })
     };

@@ -39,6 +39,7 @@ export const API_ENDPOINTS = {
   FARMERS: {
     LIST_CREATE: '/farmers',
     DETAIL: (id: string) => `/farmers/${id}`,
+    DOCUMENTS: (id: string) => `/farmers/${id}/documents`,
     APPROVAL: (id: string) => `/farmers/${id}/approval`,
     BANK_REQUESTS: '/farmers/bank-change-requests',
     BANK_REQUEST_REVIEW: (id: string) => `/farmers/bank-change-requests/${id}`,
