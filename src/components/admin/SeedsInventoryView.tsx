@@ -9,6 +9,8 @@ import { useAuth } from '@/context/AuthContext';
 import { CACHE_TIMES } from '@/lib/queryConfig';
 import { Package, Plus, X, CheckCircle, Edit, Search, Trash2, ImagePlus } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { usePagination, paginateArray } from '@/hooks/usePagination';
 
 export default function SeedsInventoryView() {
   const { t } = useTranslation();
@@ -17,6 +19,7 @@ export default function SeedsInventoryView() {
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
   const defaultForm = { id: null as string | null, name: '', variety: '', price_per_kg: '', stock_kg: '', description: '', image_url: '', warehouse_ids: [] as (string | number)[], is_active: 1 };
   const [form, setForm] = useState(defaultForm);
   const [initialForm, setInitialForm] = useState(defaultForm);
@@ -92,11 +95,26 @@ export default function SeedsInventoryView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedName = (form.name || '').trim();
+    const price = parseFloat(form.price_per_kg as any);
+    const stockQtl = parseFloat(form.stock_kg as any);
+    if (!trimmedName || trimmedName.length < 2) {
+      toast.error('Seed name must be at least 2 characters');
+      return;
+    }
+    if (isNaN(price) || price <= 0) {
+      toast.error('Price per kg must be greater than 0');
+      return;
+    }
+    if (isNaN(stockQtl) || stockQtl < 0) {
+      toast.error('Stock quantity must be 0 or greater');
+      return;
+    }
     setSaving(true);
     try {
-      const stockKgValue = parseFloat(form.stock_kg as any) * 100;
+      const stockKgValue = stockQtl * 100;
       const seedPayload = {
-        name: form.name,
+        name: trimmedName,
         variety: form.variety || null,
         price_per_kg: parseFloat(form.price_per_kg as any),
         stock_kg: stockKgValue,
@@ -139,17 +157,17 @@ export default function SeedsInventoryView() {
 
       <div className="relative mb-6">
         <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t("search_seeds")} className="input-field pl-10" />
+        <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder={t("search_seeds")} className="input-field pl-10" />
       </div>
 
       <div className="glass-card overflow-hidden">
         {/* Mobile cards */}
         <div className="sm:hidden divide-y divide-gray-100">
           {loading
-            ? <div className="flex justify-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" /></div>
+            ? <ListSkeleton rows={4} />
             : filtered.length === 0
               ? <p className="text-center py-10 text-gray-400 text-sm">{t('no_seeds_found')}</p>
-              : filtered.map((s: any) => (
+              : paginateArray(filtered, page, pageSize).items.map((s: any) => (
                 <div key={s.id} className="p-4 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -184,9 +202,9 @@ export default function SeedsInventoryView() {
               <th>{t("seed_name")}</th><th>{t("variety")}</th><th>{t("price_per_kg")}</th><th>{t("stock_qtl", "Stock (Quintals)")}</th><th>{t("on_hold", "On Hold")}</th><th>{t("warehouse", "Warehouse")}</th><th>{t("status")}</th>{canManageSeeds && <th>{t("actions")}</th>}
             </tr></thead>
             <tbody>
-              {loading ? <tr><td colSpan={canManageSeeds ? 8 : 7} className="text-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin mx-auto" /></td></tr>
+              {loading ? <tr><td colSpan={canManageSeeds ? 8 : 7} className="p-0"><TableSkeleton rows={5} /></td></tr>
                 : filtered.length === 0 ? <tr><td colSpan={canManageSeeds ? 8 : 7} className="text-center py-10 text-gray-400">{t("no_seeds_found")}</td></tr>
-                  : filtered.map((s: any) => (
+                  : paginateArray(filtered, page, pageSize).items.map((s: any) => (
                     <tr key={s.id}>
                       <td className="font-semibold text-gray-800">{s.name}</td>
                       <td>{s.variety || '-'}</td>
@@ -219,6 +237,19 @@ export default function SeedsInventoryView() {
             </tbody>
           </table>
         </div>
+        {(() => {
+          const { pagination } = paginateArray(filtered, page, pageSize);
+          return (
+            <PaginationBar
+              page={pagination.page}
+              pageSize={pagination.page_size}
+              total={pagination.total}
+              totalPages={pagination.total_pages}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+          );
+        })()}
       </div>
 
       {showModal && (
@@ -287,7 +318,7 @@ export default function SeedsInventoryView() {
                 <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
                 {form.image_url ? (
                   <div className="relative">
-                    <img src={form.image_url} alt="preview" className="h-24 w-full object-cover rounded-xl border border-gray-200" />
+                    <img src={form.image_url} alt="preview" loading="lazy" decoding="async" className="h-24 w-full object-cover rounded-xl border border-gray-200" />
                     <button type="button" onClick={() => { setForm(f => ({ ...f, image_url: '' })); if (fileInputRef.current) fileInputRef.current.value = ''; }} className="absolute top-1 right-1 bg-white rounded-full p-0.5 shadow border border-gray-200"><X size={14} /></button>
                   </div>
                 ) : (

@@ -1,4 +1,4 @@
-import BookingSlotsView from '@/components/admin/BookingSlotsView';
+﻿import { LazyBookingSlotsView as BookingSlotsView } from '@/components/lazy/LazyViews';
 
 export default function AdminOpBookingSlotsPage() {
   return <BookingSlotsView />;

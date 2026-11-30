@@ -2,13 +2,15 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
 import { useAuth } from '@/context/AuthContext';
 import { Search, Download, X, CheckCircle, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { kgToQuintals } from '@/utils/units';
+import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { usePagination } from '@/hooks/usePagination';
 
 export default function SeedPurchasesView() {
   const { t } = useTranslation();
@@ -18,22 +20,15 @@ export default function SeedPurchasesView() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedPurchase, setSelectedPurchase] = useState<any>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
 
-  const { data: purchasesData, isLoading: loading } = useQuery<any>({
-    queryKey: ['admin-seed-purchases'],
-    queryFn: () => adminService.getSeedPurchases()
+  const { data: purchasesResult, isLoading: loading, isFetching } = useQuery<any>({
+    queryKey: ['admin-seed-purchases', page, pageSize, statusFilter, search],
+    queryFn: () => adminService.getSeedPurchasesPaginated({ page, page_size: pageSize, status: statusFilter, search }),
+    placeholderData: keepPreviousData,
   });
-  const purchases = Array.isArray(purchasesData) ? purchasesData : (purchasesData?.purchases || []);
-
-  const filtered = purchases.filter((p: any) => {
-    const matchStatus = statusFilter === 'all' || p.payment_status === statusFilter;
-    const matchSearch = !search ||
-      p.farmer_name?.toLowerCase().includes(search.toLowerCase()) ||
-      p.seed_name?.toLowerCase().includes(search.toLowerCase()) ||
-      p.seed_variety?.toLowerCase().includes(search.toLowerCase()) ||
-      p.invoice_number?.toLowerCase().includes(search.toLowerCase());
-    return matchStatus && matchSearch;
-  });
+  const filtered = purchasesResult?.items || [];
+  const pagination = purchasesResult?.pagination || { page, page_size: pageSize, total: filtered.length, total_pages: 1 };
 
   const statusBadge = (s: string) => ({ paid: 'badge-green', pending: 'badge-yellow', failed: 'badge-red' }[s] || 'badge-gray');
 
@@ -112,11 +107,11 @@ export default function SeedPurchasesView() {
       <div className="flex flex-col sm:flex-row gap-3 mb-5">
         <div className="relative flex-1">
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by farmer, seed or invoice..." className="input-field pl-10" />
+          <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder="Search by farmer, seed or invoice..." className="input-field pl-10" />
         </div>
         <div className="tab-nav mb-0 flex-shrink-0">
           {['all', 'paid', 'pending', 'failed'].map(s => (
-            <button key={s} className={`tab-btn capitalize ${statusFilter === s ? 'active' : ''}`} onClick={() => setStatusFilter(s)}>{s}</button>
+            <button key={s} className={`tab-btn capitalize ${statusFilter === s ? 'active' : ''}`} onClick={() => { setStatusFilter(s); resetPage(); }}>{s}</button>
           ))}
         </div>
       </div>
@@ -124,7 +119,7 @@ export default function SeedPurchasesView() {
       <div className="glass-card overflow-hidden">
         {/* Mobile cards */}
         <div className="sm:hidden divide-y divide-gray-100">
-          {loading ? <div className="flex justify-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" /></div>
+          {loading ? <ListSkeleton rows={4} />
             : filtered.length === 0 ? <p className="text-center py-10 text-gray-400 text-sm">No seed purchases found</p>
             : filtered.map((p: any) => (
               <div key={p.id} className="p-4 cursor-pointer" onClick={() => setSelectedPurchase(p)}>
@@ -159,7 +154,7 @@ export default function SeedPurchasesView() {
             </tr></thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={9} className="text-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin mx-auto" /></td></tr>
+                <tr><td colSpan={9} className="p-0"><TableSkeleton rows={5} /></td></tr>
               ) : filtered.length === 0 ? (
                 <tr><td colSpan={9} className="text-center py-10 text-gray-400">No seed purchases found</td></tr>
               ) : filtered.map((p: any) => (
@@ -205,6 +200,15 @@ export default function SeedPurchasesView() {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.page_size}
+          total={pagination.total}
+          totalPages={pagination.total_pages}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          isFetching={isFetching}
+        />
       </div>
 
       {/* Mobile detail modal */}

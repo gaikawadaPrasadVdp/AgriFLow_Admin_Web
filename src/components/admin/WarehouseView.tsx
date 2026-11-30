@@ -11,11 +11,14 @@ import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
 import { useAuth } from '@/context/AuthContext';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
+import { CardSkeleton, PaginationBar, Skeleton } from '@/components/ui';
+import { usePagination, paginateArray } from '@/hooks/usePagination';
 
 export default function WarehouseView() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const { page, pageSize, setPage, setPageSize } = usePagination(10);
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ name: '', address: '', total_capacity_kg: '' });
@@ -108,6 +111,8 @@ export default function WarehouseView() {
   const handleCreateSlot = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!slotForm.slot_date || !slotForm.start_time || !slotForm.end_time || !slotForm.total_capacity_kg) return toast.error('All fields are required');
+    if (slotForm.end_time <= slotForm.start_time) return toast.error('End time must be after start time');
+    if (parseFloat(slotForm.total_capacity_kg) <= 0) return toast.error('Slot capacity must be greater than 0');
     if (hasErrors) return;
     setSaving(true);
     try {
@@ -138,9 +143,13 @@ export default function WarehouseView() {
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         <div className="space-y-4">
-          {loading ? <div className="flex justify-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" /></div>
+          {loading ? (
+            <div className="space-y-4">
+              {Array.from({ length: 3 }).map((_, i) => <CardSkeleton key={i} />)}
+            </div>
+          )
             : warehouses.length === 0 ? <p className="text-gray-400 text-center py-10">{t("no_warehouses")}</p>
-              : warehouses.map((w: any) => {
+              : paginateArray(warehouses, page, pageSize).items.map((w: any) => {
                 const totalCap = w.total_capacity_kg || 1;
                 const currentLoad = w.current_load_kg || 0;
                 const pct = (currentLoad / totalCap) * 100;
@@ -165,6 +174,22 @@ export default function WarehouseView() {
                 );
               })
           }
+          {!loading && (() => {
+            const { pagination } = paginateArray(warehouses, page, pageSize);
+            return (
+              <div className="glass-card overflow-hidden">
+                <PaginationBar
+                  page={pagination.page}
+                  pageSize={pagination.page_size}
+                  total={pagination.total}
+                  totalPages={pagination.total_pages}
+                  onPageChange={setPage}
+                  onPageSizeChange={setPageSize}
+                  pageSizeOptions={[5, 10, 20, 50]}
+                />
+              </div>
+            );
+          })()}
         </div>
 
         <div>
@@ -196,7 +221,12 @@ export default function WarehouseView() {
 
               <div className="mt-8 border-t border-gray-100 pt-6">
                 <h3 className="font-bold text-gray-800 flex items-center gap-2 mb-4">{t('time_slots', 'Time Slots')}</h3>
-                {slotsLoading ? <p className="text-gray-400 text-sm">{t('loading_slots', 'Loading slots...')}</p> 
+                {slotsLoading ? (
+                  <div className="space-y-2.5">
+                    <Skeleton className="h-14 w-full" />
+                    <Skeleton className="h-14 w-full" />
+                  </div>
+                )
                   : slots.length === 0 ? <p className="text-gray-400 text-sm">{t('no_slots_created', 'No slots created yet.')}</p> 
                   : (
                   <div className="space-y-3">

@@ -2,20 +2,25 @@
 
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
 import { Search, MapPin, Eye, X, Phone, Mail, Calendar, Landmark, Shield } from 'lucide-react';
+import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { usePagination } from '@/hooks/usePagination';
 
 export default function AllFarmersView() {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [selectedFarmer, setSelectedFarmer] = useState<any>(null);
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
 
-  const { data: farmersData, isLoading: loading, isError } = useQuery<any>({
-    queryKey: ['admin-farmers'],
-    queryFn: () => adminService.getFarmers()
+  const { data: farmersResult, isLoading: loading, isFetching, isError } = useQuery<any>({
+    queryKey: ['superadmin-all-farmers', page, pageSize, search],
+    queryFn: () => adminService.getFarmersPaginated({ page, page_size: pageSize, search }),
+    placeholderData: keepPreviousData,
   });
-  const farmers = Array.isArray(farmersData) ? farmersData : (farmersData?.farmers || []);
+  const farmers = farmersResult?.items || [];
+  const pagination = farmersResult?.pagination || { page, page_size: pageSize, total: farmers.length, total_pages: 1 };
 
   if (isError) {
     return (
@@ -52,14 +57,14 @@ export default function AllFarmersView() {
 
       <div className="relative mb-6">
         <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t('search_by_name_phone')} className="input-field pl-11 py-3" />
+        <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder={t('search_by_name_phone')} className="input-field pl-11 py-3" />
       </div>
 
       <div className="glass-card overflow-hidden">
         {/* Mobile cards */}
         <div className="sm:hidden divide-y divide-gray-100">
           {loading
-            ? <div className="flex justify-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" /></div>
+            ? <ListSkeleton rows={4} />
             : filtered.length === 0
               ? <p className="text-center py-10 text-gray-400 text-sm">{t('no_farmers_found')}</p>
               : filtered.map((f: any) => (
@@ -108,7 +113,7 @@ export default function AllFarmersView() {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {loading
-                ? <tr><td colSpan={6} className="text-center py-10"><div className="w-8 h-8 border-4 border-primary-500 border-t-transparent rounded-full animate-spin mx-auto" /></td></tr>
+                ? <tr><td colSpan={6} className="p-0"><TableSkeleton rows={5} /></td></tr>
                 : filtered.length === 0
                   ? <tr><td colSpan={6} className="text-center py-10 text-gray-400">{t('no_farmers_found')}</td></tr>
                   : filtered.map((f: any) => (
@@ -139,6 +144,15 @@ export default function AllFarmersView() {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.page_size}
+          total={pagination.total}
+          totalPages={pagination.total_pages}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          isFetching={isFetching}
+        />
       </div>
 
       {selectedFarmer && (

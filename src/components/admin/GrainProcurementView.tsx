@@ -2,12 +2,14 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
 import { useAuth } from '@/context/AuthContext';
 import { Wheat, Search, ClipboardCheck, X, ShieldCheck, Eye, Info, CheckCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
+import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { usePagination } from '@/hooks/usePagination';
 
 export default function GrainProcurementView() {
   const { t } = useTranslation();
@@ -19,6 +21,7 @@ export default function GrainProcurementView() {
   const [selectedBooking, setSelectedBooking] = useState<any>(null);
   const [procureBooking, setProcureBooking] = useState<any>(null);
   const [saving, setSaving] = useState(false);
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
 
   const [form, setForm] = useState({
     received_quantity: '',
@@ -28,22 +31,16 @@ export default function GrainProcurementView() {
     procurement_status: 'Received'
   });
 
-  const { data: bookingsData, isLoading: loading } = useQuery<any>({
-    queryKey: ['admin-booking-slots'],
-    queryFn: () => managerService.getBookingSlots(),
+  const { data: bookingsResult, isLoading: loading, isFetching } = useQuery<any>({
+    queryKey: ['admin-booking-slots-confirmed', page, pageSize, search],
+    queryFn: () => managerService.getBookingSlotsPaginated({ page, page_size: pageSize, status: 'confirmed', search }),
+    placeholderData: keepPreviousData,
   });
-  const bookings = Array.isArray(bookingsData) ? bookingsData : (bookingsData?.slots || []);
-
-  const approvedBookings = bookings.filter((b: any) => b.status === 'approved' || b.status === 'confirmed');
+  const approvedBookings = bookingsResult?.items || [];
+  const pagination = bookingsResult?.pagination || { page, page_size: pageSize, total: approvedBookings.length, total_pages: 1 };
 
   const filtered = approvedBookings.filter((b: any) => {
-    const matchSearch = !search ||
-      b.farmer_name?.toLowerCase().includes(search.toLowerCase()) ||
-      b.farmer_id?.toString().includes(search) ||
-      b.phone?.includes(search) ||
-      b.warehouse_name?.toLowerCase().includes(search.toLowerCase());
-    const matchGrain = grainFilter === 'all' || b.grain_type === grainFilter;
-    return matchSearch && matchGrain;
+    return grainFilter === 'all' || b.grain_type === grainFilter;
   });
 
   const grainTypes = [...new Set(approvedBookings.map((b: any) => b.grain_type))];
@@ -61,8 +58,18 @@ export default function GrainProcurementView() {
 
   const handleProcureSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.received_quantity || parseFloat(form.received_quantity) < 0) {
+    const recvQtl = parseFloat(form.received_quantity);
+    if (isNaN(recvQtl) || recvQtl < 0 || (form.procurement_status !== 'Rejected' && recvQtl <= 0)) {
       return toast.error('Please enter a valid received quantity');
+    }
+    if (form.moisture_pct !== '') {
+      const m = parseFloat(form.moisture_pct);
+      if (isNaN(m) || m < 0 || m > 100) {
+        return toast.error('Moisture percentage must be between 0 and 100');
+      }
+    }
+    if ((form.procurement_status === 'Rejected' || form.procurement_status === 'Partial Receipt') && !form.remarks.trim()) {
+      return toast.error('Please enter remarks explaining partial receipt or rejection');
     }
 
     setSaving(true);
@@ -138,7 +145,7 @@ export default function GrainProcurementView() {
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={e => { setSearch(e.target.value); resetPage(); }}
             placeholder="Search by farmer name, ID or mobile..."
             className="input-field pl-10"
           />
@@ -158,9 +165,10 @@ export default function GrainProcurementView() {
       {/* Procurement Grid */}
       <div className="glass-card overflow-hidden">
         {loading ? (
-          <div className="flex justify-center py-10">
-            <div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" />
-          </div>
+          <>
+            <div className="sm:hidden"><ListSkeleton rows={4} /></div>
+            <div className="hidden sm:block"><TableSkeleton rows={5} /></div>
+          </>
         ) : filtered.length === 0 ? (
           <p className="text-center py-12 text-gray-400 text-sm">
             No approved bookings awaiting procurement match the criteria.
@@ -258,6 +266,15 @@ export default function GrainProcurementView() {
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              page={pagination.page}
+              pageSize={pagination.page_size}
+              total={pagination.total}
+              totalPages={pagination.total_pages}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              isFetching={isFetching}
+            />
           </>
         )}
       </div>

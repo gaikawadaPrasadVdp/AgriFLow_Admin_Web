@@ -1,6 +1,16 @@
 import { apiClient } from '../lib/api/client';
 import { API_ENDPOINTS } from '../lib/api/config';
 
+const mapTransaction = (t, farmerMap) => {
+  const farmer = farmerMap.get(t.farmer_id);
+  return {
+    ...t,
+    farmer_name: t.farmer_name || farmer?.name || t.farmer?.name || 'Farmer',
+    phone: t.phone || t.farmer_phone || farmer?.phone || t.farmer?.phone || '',
+    farmer_phone: t.farmer_phone || farmer?.phone || t.farmer?.phone || '',
+  };
+};
+
 export const ledgerService = {
   async getTransactions(params = {}) {
     const [res, farmersRes] = await Promise.all([
@@ -18,15 +28,29 @@ export const ledgerService = {
     const farmerList = Array.isArray(rawFarmers) ? rawFarmers : rawFarmers?.farmers || [];
     const farmerMap = new Map(farmerList.map((f) => [f.id, f]));
 
-    return list.map((t) => {
-      const farmer = farmerMap.get(t.farmer_id);
-      return {
-        ...t,
-        farmer_name: t.farmer_name || farmer?.name || t.farmer?.name || 'Farmer',
-        phone: t.phone || t.farmer_phone || farmer?.phone || t.farmer?.phone || '',
-        farmer_phone: t.farmer_phone || farmer?.phone || t.farmer?.phone || '',
-      };
-    });
+    return list.map((t) => mapTransaction(t, farmerMap));
+  },
+
+  async getTransactionsPaginated(params = {}) {
+    const [res, farmersRes] = await Promise.all([
+      apiClient.getPaginated(API_ENDPOINTS.TRANSACTIONS.LIST, {
+        page: params.page || 1,
+        page_size: params.page_size || 20,
+        direction: params.direction && params.direction !== 'all' ? params.direction : undefined,
+        reference_type: params.reference_type && params.reference_type !== 'all' ? params.reference_type : undefined,
+        status: params.status && params.status !== 'all' ? params.status : undefined,
+      }),
+      apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => [])
+    ]);
+
+    const rawFarmers = Array.isArray(farmersRes) ? farmersRes : farmersRes?.data || [];
+    const farmerList = Array.isArray(rawFarmers) ? rawFarmers : rawFarmers?.farmers || [];
+    const farmerMap = new Map(farmerList.map((f) => [f.id, f]));
+
+    return {
+      items: res.data.map((t) => mapTransaction(t, farmerMap)),
+      pagination: res.pagination,
+    };
   },
 
   async createTransaction() {

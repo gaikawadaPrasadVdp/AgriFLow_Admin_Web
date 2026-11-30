@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
 import managerService from '@/services/managerService';
 import storageService from '@/services/storageService';
@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
+import { GridSkeleton, PaginationBar } from '@/components/ui';
+import { usePagination } from '@/hooks/usePagination';
 
 function getDaysUntil(dateStr: string) {
   if (!dateStr) return null;
@@ -37,6 +39,7 @@ export default function FarmVisitsView() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(12);
   const [selectedPhoto, setSelectedPhoto] = useState<Record<string, string>>({});
   const [selectedPhotoPath, setSelectedPhotoPath] = useState<Record<string, string>>({});
   const [visitReportText, setVisitReportText] = useState<Record<string, string>>({});
@@ -62,21 +65,27 @@ export default function FarmVisitsView() {
   });
   const managers = Array.isArray(managersData) ? managersData : (managersData?.managers || []);
 
-  const { data: visitsData, isLoading: loading } = useQuery<any>({
-    queryKey: ['admin-visits', user?.id, user?.role],
-    queryFn: () => managerService.getVisits(user?.id, user?.role),
+  const { data: visitsResult, isLoading: loading, isFetching } = useQuery<any>({
+    queryKey: ['admin-visits', user?.id, user?.role, page, pageSize, filter, search],
+    queryFn: () => managerService.getVisitsPaginated(user?.id, user?.role, { page, page_size: pageSize, status: filter, search }),
     enabled: !!user?.id,
+    placeholderData: keepPreviousData,
   });
-  const visits = Array.isArray(visitsData) ? visitsData : (visitsData?.visits || []);
+  const visits = visitsResult?.items || [];
+  const pagination = visitsResult?.pagination || { page, page_size: pageSize, total: visits.length, total_pages: 1 };
 
   const handleAction = async (id: string, status: string) => {
+    const acresVal = visitAcres[id] ? parseFloat(visitAcres[id]) : 1;
+    if (visitAcres[id] && (isNaN(acresVal) || acresVal <= 0)) {
+      return toast.error('Verified acres must be greater than 0');
+    }
     setCompletingId(id);
     try {
       const reportNote = (visitReportText[id] || '').trim() || 'Farm visit verified and completed';
       const visitData: any = {
         status,
         actual_date: new Date().toISOString().split('T')[0],
-        verified_acres: parseFloat(visitAcres[id] || '') || 1,
+        verified_acres: acresVal || 1,
         report: reportNote,
         diagnosis: visitDiagnosis[id] || null,
         image_path: selectedPhotoPath[id] || selectedPhoto[id] || null,
@@ -108,6 +117,8 @@ export default function FarmVisitsView() {
   const handleAddVisit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!addForm.crop_id || !addForm.visit_month || !addForm.scheduled_date) return toast.error('All fields required');
+    const vm = Number(addForm.visit_month);
+    if (isNaN(vm) || vm < 1 || vm > 24) return toast.error('Visit month must be between 1 and 24');
     setAdding(true);
     try {
       await managerService.scheduleVisit(addForm, user?.id, user?.role);
@@ -303,18 +314,7 @@ export default function FarmVisitsView() {
     }
   };
 
-  const filtered = visits.filter((v: any) => {
-    const matchFilter =
-      filter === 'all' ||
-      v.status === filter ||
-      (filter === 'pending_review' && v.status === 'pending');
-    const matchSearch =
-      !search ||
-      v.farmer_name?.toLowerCase().includes(search.toLowerCase()) ||
-      v.crop_type?.toLowerCase().includes(search.toLowerCase()) ||
-      v.farmer_phone?.includes(search);
-    return matchFilter && matchSearch;
-  });
+  const filtered = visits;
 
   const statusBadge = (s: string) =>
     ({ scheduled: 'badge-blue', pending_review: 'badge-yellow', pending: 'badge-yellow', completed: 'badge-green', cancelled: 'badge-red' }[s] || 'badge-gray');
@@ -340,7 +340,7 @@ export default function FarmVisitsView() {
             >
               <X size={28} />
             </button>
-            <img src={previewPhoto} alt="Farm visit" className="w-full rounded-2xl shadow-2xl" />
+            <img src={previewPhoto} alt="Farm visit" loading="lazy" decoding="async" className="w-full rounded-2xl shadow-2xl" />
           </div>
         </div>
       )}
@@ -366,7 +366,7 @@ export default function FarmVisitsView() {
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={e => { setSearch(e.target.value); resetPage(); }}
             placeholder="Search by farmer, crop or phone…"
             className="input-field pl-10"
           />
@@ -381,7 +381,7 @@ export default function FarmVisitsView() {
             <button
               key={key}
               className={`tab-btn capitalize ${filter === key ? 'active' : ''}`}
-              onClick={() => setFilter(key)}
+              onClick={() => { setFilter(key); resetPage(); }}
             >
               {label}
               {counts[key] > 0 && (
@@ -396,9 +396,7 @@ export default function FarmVisitsView() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {loading ? (
-          <div className="col-span-full flex justify-center py-12">
-            <div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" />
-          </div>
+          <GridSkeleton count={6} />
         ) : filtered.length === 0 ? (
           <p className="col-span-full text-center py-12 text-gray-400">{t('no_visits_found')}</p>
         ) : (
@@ -523,6 +521,8 @@ export default function FarmVisitsView() {
                       <img
                         src={selectedPhoto[v.id]}
                         alt="Farm visit preview"
+                        loading="lazy"
+                        decoding="async"
                         className="h-28 w-full object-contain rounded-xl shadow-inner border border-gray-200 bg-gray-50"
                       />
                       <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 rounded-xl transition-colors flex items-center justify-center">
@@ -578,6 +578,8 @@ export default function FarmVisitsView() {
                       <img
                         src={visitPhoto}
                         alt="Farm visit photo"
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-32 object-cover rounded-xl shadow-sm border border-gray-100 cursor-pointer hover:opacity-90 transition-opacity"
                         onClick={() => setPreviewPhoto(visitPhoto)}
                       />
@@ -589,6 +591,21 @@ export default function FarmVisitsView() {
           ))
         )}
       </div>
+
+      {!loading && (
+        <div className="mt-6 glass-card overflow-hidden">
+          <PaginationBar
+            page={pagination.page}
+            pageSize={pagination.page_size}
+            total={pagination.total}
+            totalPages={pagination.total_pages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            isFetching={isFetching}
+            pageSizeOptions={[6, 12, 24, 48]}
+          />
+        </div>
+      )}
 
       {showAddModal && (
         <div className="modal-overlay" onClick={() => setShowAddModal(false)}>
@@ -765,6 +782,8 @@ export default function FarmVisitsView() {
                       <img
                         src={detailPhoto}
                         alt="Farm visit"
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-auto max-h-64 object-cover"
                       />
                     </div>

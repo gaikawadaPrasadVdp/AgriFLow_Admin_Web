@@ -1,6 +1,7 @@
 'use client';
 
-import LoadingSpinner from '@/components/shared/LoadingSpinner';
+import { DashboardSkeleton, PaginationBar } from '@/components/ui';
+import { usePagination, paginateArray } from '@/hooks/usePagination';
 import { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
@@ -69,6 +70,7 @@ export default function ReportsView() {
   const [dateRange, setDateRange] = useState('7days');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
 
   const { data: dashData, isLoading: dashLoading } = useQuery<any>({
     queryKey: ['admin-dashboard'],
@@ -210,7 +212,7 @@ export default function ReportsView() {
     toast.success('Report downloaded');
   };
 
-  if (dashLoading) return <LoadingSpinner />;
+  if (dashLoading) return <DashboardSkeleton />;
 
   const canViewRevenue = user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'manager';
   const monthlySales = (dashData?.monthlySales || []).map((m: any) => ({
@@ -336,19 +338,19 @@ export default function ReportsView() {
           {reportConfig.rows.length === 0 ? (
             <p className="text-center py-10 text-gray-400 text-sm">No records found for this selection.</p>
           ) : (
-            reportConfig.rows.slice(0, 50).map((row, i) => (
-              <div key={i} className="p-4 space-y-2">
-                {row.map((cell, j) => (
-                  <div key={j} className="flex justify-between items-start gap-4">
-                    <span className="text-xs text-gray-400 font-medium whitespace-nowrap">{reportConfig.columns[j]}</span>
-                    <span className="text-sm font-semibold text-gray-800 text-right break-all">{cell}</span>
-                  </div>
-                ))}
-              </div>
-            ))
-          )}
-          {reportConfig.rows.length > 50 && (
-            <p className="text-center text-xs text-gray-400 py-3 border-t border-gray-100">Showing first 50 of {reportConfig.rows.length}</p>
+            reportConfig.rows.length > 0 && (() => {
+              const { items: pagedRows } = paginateArray<any[]>(reportConfig.rows, page, pageSize);
+              return pagedRows.map((row, i) => (
+                <div key={i} className="p-4 space-y-2">
+                  {row.map((cell: any, j: number) => (
+                    <div key={j} className="flex justify-between items-start gap-4">
+                      <span className="text-xs text-gray-400 font-medium whitespace-nowrap">{reportConfig.columns[j]}</span>
+                      <span className="text-sm font-semibold text-gray-800 text-right break-all">{cell}</span>
+                    </div>
+                  ))}
+                </div>
+              ));
+            })()
           )}
         </div>
         {/* Desktop table */}
@@ -359,16 +361,26 @@ export default function ReportsView() {
               {reportConfig.rows.length === 0 ? (
                 <tr><td colSpan={reportConfig.columns.length} className="text-center py-10 text-gray-400">No records found for this selection.</td></tr>
               ) : (
-                reportConfig.rows.slice(0, 50).map((row, i) => (
-                  <tr key={i}>{row.map((cell, j) => <td key={j} className="text-sm">{cell}</td>)}</tr>
+                paginateArray<any[]>(reportConfig.rows, page, pageSize).items.map((row, i) => (
+                  <tr key={i}>{row.map((cell: any, j: number) => <td key={j} className="text-sm">{cell}</td>)}</tr>
                 ))
               )}
             </tbody>
           </table>
-          {reportConfig.rows.length > 50 && (
-            <p className="text-center text-xs text-gray-400 py-3">Showing first 50 of {reportConfig.rows.length} — full data included in the downloaded PDF.</p>
-          )}
         </div>
+        {(() => {
+          const { pagination } = paginateArray<any[]>(reportConfig.rows, page, pageSize);
+          return (
+            <PaginationBar
+              page={pagination.page}
+              pageSize={pagination.page_size}
+              total={pagination.total}
+              totalPages={pagination.total_pages}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+          );
+        })()}
       </div>
     </div>
   );

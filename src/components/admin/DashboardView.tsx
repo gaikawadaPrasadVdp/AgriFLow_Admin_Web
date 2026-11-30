@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import LoadingSpinner from '@/components/shared/LoadingSpinner';
+import { DashboardSkeleton } from '@/components/ui';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
@@ -48,7 +48,7 @@ export default function DashboardView() {
     }
   };
 
-  if (loading) return <LoadingSpinner />;
+  if (loading) return <DashboardSkeleton />;
 
   const monthlyData = (data?.monthlySales || []).slice().reverse().map((m: any) => ({
     month: m.month?.slice(0, 7) || '', revenue: m.total || 0

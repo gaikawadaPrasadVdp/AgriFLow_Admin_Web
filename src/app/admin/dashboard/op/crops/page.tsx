@@ -1,4 +1,4 @@
-import CropCyclesView from '@/components/admin/CropCyclesView';
+﻿import { LazyCropCyclesView as CropCyclesView } from '@/components/lazy/LazyViews';
 
 export default function AdminCropsPage() {
   return <CropCyclesView />;

@@ -79,7 +79,42 @@ export const adminService = {
     return Array.isArray(res) ? res : res?.data || [];
   },
 
+  async getAuditLogsPaginated(params = {}) {
+    const res = await apiClient.getPaginated(API_ENDPOINTS.ADMIN.AUDIT_LOGS, {
+      page: params.page || 1,
+      page_size: params.page_size || 20,
+      search: params.search || undefined,
+    });
+    return { items: res.data, pagination: res.pagination };
+  },
+
   // ─── FARMERS MANAGEMENT ───────────────────────────────────────
+  async getFarmersPaginated(params = {}) {
+    const res = await apiClient.getPaginated(API_ENDPOINTS.FARMERS.LIST_CREATE, {
+      page: params.page || 1,
+      page_size: params.page_size || 20,
+      status: params.status && params.status !== 'all' ? params.status : undefined,
+      search: params.search || undefined,
+    });
+    return {
+      items: res.data.map((f) => ({
+        ...f,
+        address: f.farmer_profile?.address || f.address || null,
+        acres_of_land: f.farmer_profile?.acres_of_land || f.acres_of_land || null,
+        crop_address: f.farmer_profile?.address || f.crop_address || null,
+        bank_status: f.farmer_profile?.bank_status || f.bank_status || null,
+        bank_name: f.farmer_profile?.bank_name || f.bank_name || null,
+        account_number: f.farmer_profile?.account_number || f.account_number || null,
+        ifsc_code: f.farmer_profile?.ifsc_code || f.ifsc_code || null,
+        upi_id: f.farmer_profile?.upi_id || f.upi_id || null,
+        soil_type: f.farmer_profile?.soil_type || f.soil_type || null,
+        irrigation_type: f.farmer_profile?.irrigation_type || f.irrigation_type || null,
+        primary_crop: f.farmer_profile?.primary_crop || f.primary_crop || null,
+        secondary_crop: f.farmer_profile?.secondary_crop || f.secondary_crop || null,
+      })),
+      pagination: res.pagination,
+    };
+  },
   async getFarmers(status, search) {
     const res = await apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, {
       status: status && status !== 'all' ? status : undefined,
@@ -224,6 +259,16 @@ export const adminService = {
     };
   },
 
+  async getManagersPaginated(params = {}) {
+    const res = await apiClient.getPaginated(API_ENDPOINTS.MANAGERS.LIST_CREATE, {
+      page: params.page || 1,
+      page_size: params.page_size || 20,
+      status: params.status && params.status !== 'all' ? params.status : undefined,
+      search: params.search || undefined,
+    });
+    return { items: res.data, pagination: res.pagination };
+  },
+
   async createManager(managerData) {
     return await apiClient.post(API_ENDPOINTS.MANAGERS.LIST_CREATE, managerData);
   },
@@ -351,6 +396,46 @@ export const adminService = {
     });
 
     return { purchases };
+  },
+
+  async getSeedPurchasesPaginated(params = {}) {
+    const [purchasesRes, farmersRes, seedsRes] = await Promise.all([
+      apiClient.getPaginated(API_ENDPOINTS.SEED_PURCHASES.LIST_CREATE, {
+        page: params.page || 1,
+        page_size: params.page_size || 20,
+        status: params.status && params.status !== 'all' ? params.status : undefined,
+        search: params.search || undefined,
+      }),
+      apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => []),
+      apiClient.get(API_ENDPOINTS.SEEDS.LIST_CREATE).catch(() => [])
+    ]);
+
+    const rawFarmers = Array.isArray(farmersRes) ? farmersRes : (farmersRes?.data || []);
+    const rawSeeds = Array.isArray(seedsRes) ? seedsRes : (seedsRes?.data || []);
+    const farmerList = Array.isArray(rawFarmers) ? rawFarmers : (rawFarmers?.farmers || []);
+    const seedList = Array.isArray(rawSeeds) ? rawSeeds : (rawSeeds?.seeds || []);
+    const farmerMap = new Map(farmerList.map((f) => [f.id, f]));
+    const seedMap = new Map(seedList.map((s) => [s.id, s]));
+
+    return {
+      items: purchasesRes.data.map((p) => {
+        const farmer = farmerMap.get(p.farmer_id);
+        const seed = seedMap.get(p.seed_id);
+        return {
+          ...p,
+          farmer_name: farmer?.name || p.farmer_name || 'Farmer',
+          farmer_phone: farmer?.phone || p.farmer_phone || '',
+          farmer_email: farmer?.email || p.farmer_email || '',
+          farmer_address: farmer?.farmer_profile?.address || farmer?.address || '',
+          seed_name: seed?.name || p.seed_name || 'Seed',
+          seed_variety: seed?.variety || p.seed_variety || '',
+          quantity_kg: parseFloat(p.quantity_kg || 0),
+          price_per_kg: parseFloat(p.price_per_kg || 0),
+          total_amount: parseFloat(p.total_amount || 0)
+        };
+      }),
+      pagination: purchasesRes.pagination,
+    };
   },
 
   async updateSeedPurchaseStatus(purchaseId, status, adminId) {

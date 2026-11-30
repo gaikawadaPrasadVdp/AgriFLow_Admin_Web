@@ -2,13 +2,15 @@
 
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
 import { useAuth } from '@/context/AuthContext';
 import { Shield, Plus, X, CheckCircle, Search, Edit2, Ban, Play } from 'lucide-react';
 import toast from 'react-hot-toast';
 import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
+import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { usePagination } from '@/hooks/usePagination';
 
 export default function ManageAdminsView() {
   const { t } = useTranslation();
@@ -17,6 +19,7 @@ export default function ManageAdminsView() {
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
   const [form, setForm] = useState({ id: null as string | null, name: '', phone: '', email: '', password: '', status: 'active' });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
 
@@ -54,11 +57,13 @@ export default function ManageAdminsView() {
     validateField('phone', clean);
   };
 
-  const { data: managersData, isLoading: loading } = useQuery<any>({
-    queryKey: ['superadmin-managers'],
-    queryFn: () => adminService.getManagers()
+  const { data: managersResult, isLoading: loading, isFetching } = useQuery<any>({
+    queryKey: ['superadmin-managers', page, pageSize, search],
+    queryFn: () => adminService.getManagersPaginated({ page, page_size: pageSize, search }),
+    placeholderData: keepPreviousData,
   });
-  const managers = Array.isArray(managersData) ? managersData : (managersData?.managers || []);
+  const managers = managersResult?.items || [];
+  const pagination = managersResult?.pagination || { page, page_size: pageSize, total: managers.length, total_pages: 1 };
 
   const openAdd = () => { setForm({ id: null, name: '', phone: '', email: '', password: '', status: 'active' }); setFieldErrors({}); setShowModal(true); };
   const openEdit = (m: any) => { setForm({ ...m, password: '' }); setFieldErrors({}); setShowModal(true); };
@@ -111,14 +116,14 @@ export default function ManageAdminsView() {
 
       <div className="relative mb-6">
         <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t("search_managers")} className="input-field pl-11 py-3" />
+        <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder={t("search_managers")} className="input-field pl-11 py-3" />
       </div>
 
       <div className="glass-card overflow-hidden">
         {/* Mobile cards */}
         <div className="sm:hidden divide-y divide-gray-100">
           {loading
-            ? <div className="flex justify-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" /></div>
+            ? <ListSkeleton rows={4} />
             : filtered.length === 0
               ? <p className="text-center py-10 text-gray-400 text-sm">{t('no_managers_found')}</p>
               : filtered.map((m: any) => (
@@ -159,7 +164,7 @@ export default function ManageAdminsView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {loading ? <tr><td colSpan={6} className="text-center py-10"><div className="w-8 h-8 border-4 border-primary-500 border-t-transparent rounded-full animate-spin mx-auto" /></td></tr>
+              {loading ? <tr><td colSpan={6} className="p-0"><TableSkeleton rows={5} /></td></tr>
                 : filtered.length === 0 ? <tr><td colSpan={6} className="text-center py-10 text-gray-400">{t("no_managers_found")}</td></tr>
                   : filtered.map((m: any) => (
                     <tr key={m.id} className="hover:bg-gray-50/50 transition-colors">
@@ -189,6 +194,15 @@ export default function ManageAdminsView() {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.page_size}
+          total={pagination.total}
+          totalPages={pagination.total_pages}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          isFetching={isFetching}
+        />
       </div>
 
       {showModal && (

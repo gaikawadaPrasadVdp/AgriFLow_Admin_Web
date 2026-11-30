@@ -2,12 +2,14 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
 import { useAuth } from '@/context/AuthContext';
 import { Search, X, Eye, Check, Truck, ClipboardCheck, CheckCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { kgToQuintals, quintalsToKg } from '@/utils/units';
+import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { usePagination } from '@/hooks/usePagination';
 
 const STATUS_META: Record<string, { key: string; badge: string }> = {
   pending:   { key: 'pending',   badge: 'bg-yellow-100 text-yellow-700 border border-yellow-200' },
@@ -37,6 +39,7 @@ export default function BookingSlotsView() {
 
   const [search, setSearch]               = useState('');
   const [filter, setFilter]               = useState('all');
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
   const [selectedSlot, setSelectedSlot]   = useState<any>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [inspectTarget, setInspectTarget] = useState<any>(null);
@@ -117,11 +120,13 @@ export default function BookingSlotsView() {
     }
   };
 
-  const { data: slotsData, isLoading: loading } = useQuery<any>({
-    queryKey: ['admin-booking-slots'],
-    queryFn: () => managerService.getBookingSlots(),
+  const { data: slotsResult, isLoading: loading, isFetching } = useQuery<any>({
+    queryKey: ['admin-booking-slots', page, pageSize, filter, search],
+    queryFn: () => managerService.getBookingSlotsPaginated({ page, page_size: pageSize, status: filter, search }),
+    placeholderData: keepPreviousData,
   });
-  const slots = Array.isArray(slotsData) ? slotsData : (slotsData?.slots || []);
+  const filtered = slotsResult?.items || [];
+  const pagination = slotsResult?.pagination || { page, page_size: pageSize, total: filtered.length, total_pages: 1 };
 
   const handleAction = async (id: string, status: string) => {
     setActionLoading(id + status);
@@ -135,16 +140,6 @@ export default function BookingSlotsView() {
       setActionLoading(null); 
     }
   };
-
-  const filtered = slots.filter((s: any) => {
-    const matchFilter = filter === 'all' || s.status === filter;
-    const matchSearch = !search
-      || s.farmer_name?.toLowerCase().includes(search.toLowerCase())
-      || s.phone?.includes(search)
-      || s.warehouse_name?.toLowerCase().includes(search.toLowerCase())
-      || s.grain_type?.toLowerCase().includes(search.toLowerCase());
-    return matchFilter && matchSearch;
-  });
 
   const filterTabs = ['all', 'pending', 'confirmed', 'delivered', 'inspected', 'completed', 'cancelled'];
 
@@ -162,12 +157,12 @@ export default function BookingSlotsView() {
       <div className="flex flex-col sm:flex-row gap-3 mb-5">
         <div className="relative flex-1">
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)}
+          <input value={search} onChange={(e) => { setSearch(e.target.value); resetPage(); }}
             placeholder="Search by farmer or grain…" className="input-field pl-10" />
         </div>
         <div className="flex gap-1.5 flex-wrap">
           {filterTabs.map((s) => (
-            <button key={s} onClick={() => setFilter(s)}
+            <button key={s} onClick={() => { setFilter(s); resetPage(); }}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border ${
                 filter === s ? 'bg-primary-600 text-white border-primary-600 shadow' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
               }`}>
@@ -182,7 +177,7 @@ export default function BookingSlotsView() {
         {/* Mobile cards */}
         <div className="sm:hidden divide-y divide-gray-100">
           {loading
-            ? <div className="flex justify-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" /></div>
+            ? <ListSkeleton rows={4} />
             : filtered.length === 0
               ? <p className="text-center py-10 text-gray-400 text-sm">{t('no_booking_slots_found', 'No booking slots found')}</p>
               : filtered.map((s: any) => (
@@ -237,7 +232,7 @@ export default function BookingSlotsView() {
             </tr></thead>
             <tbody>
               {loading
-                ? <tr><td colSpan={7} className="text-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin mx-auto" /></td></tr>
+                ? <tr><td colSpan={7} className="p-0"><TableSkeleton rows={5} /></td></tr>
                 : filtered.length === 0
                   ? <tr><td colSpan={7} className="text-center py-10 text-gray-400">{t('no_booking_slots_found', 'No booking slots found')}</td></tr>
                   : filtered.map((s: any) => (
@@ -307,6 +302,15 @@ export default function BookingSlotsView() {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.page_size}
+          total={pagination.total}
+          totalPages={pagination.total_pages}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          isFetching={isFetching}
+        />
       </div>
 
       {/* Slot Details Modal */}

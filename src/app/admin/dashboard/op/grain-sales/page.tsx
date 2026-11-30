@@ -1,4 +1,4 @@
-import GrainSalesAdminView from '@/components/admin/GrainSalesAdminView';
+﻿import { LazyGrainSalesAdminView as GrainSalesAdminView } from '@/components/lazy/LazyViews';
 
 export default function AdminOpGrainSalesPage() {
   return <GrainSalesAdminView />;

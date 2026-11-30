@@ -2,13 +2,15 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
 import adminService from '@/services/adminService';
 import { Wheat, Search, CheckCircle, X, Plus, ClipboardCheck, Edit2, IndianRupee } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
+import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { usePagination } from '@/hooks/usePagination';
 
 const GRAIN_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane'];
 
@@ -16,6 +18,7 @@ export default function GrainSalesAdminView() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -38,11 +41,13 @@ export default function GrainSalesAdminView() {
     wastage_kg: ''
   });
 
-  const { data: salesData, isLoading: loading } = useQuery<any>({
-    queryKey: ['admin-grain-sales'],
-    queryFn: () => managerService.getGrainSales()
+  const { data: salesResult, isLoading: loading, isFetching } = useQuery<any>({
+    queryKey: ['admin-grain-sales', page, pageSize, filter, search],
+    queryFn: () => managerService.getGrainSalesPaginated({ page, page_size: pageSize, status: filter, search }),
+    placeholderData: keepPreviousData,
   });
-  const sales = Array.isArray(salesData) ? salesData : (salesData?.sales || []);
+  const sales = salesResult?.items || [];
+  const pagination = salesResult?.pagination || { page, page_size: pageSize, total: sales.length, total_pages: 1 };
 
   const { data: farmersData, isLoading: farmersLoading } = useQuery<any>({
     queryKey: ['admin-farmers'],
@@ -111,9 +116,12 @@ export default function GrainSalesAdminView() {
   const handleYieldSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!yieldTarget) return;
-    const goodKg = quintalsToKg(parseFloat(yieldForm.good_qty) || 0);
-    const wasteKg = quintalsToKg(parseFloat(yieldForm.waste_qty) || 0);
-    if (goodKg < 0 || wasteKg < 0) return toast.error('Quantities cannot be negative');
+    const goodKg = quintalsToKg(parseFloat(yieldForm.good_qty));
+    const wasteKg = quintalsToKg(parseFloat(yieldForm.waste_qty || '0'));
+    if (isNaN(goodKg) || isNaN(wasteKg) || goodKg < 0 || wasteKg < 0) return toast.error('Quantities cannot be negative');
+    if (yieldTarget.raw_material_kg > 0 && goodKg + wasteKg > yieldTarget.raw_material_kg + 1) {
+      return toast.error(`Good + Wastage cannot exceed raw material (${kgToQuintals(yieldTarget.raw_material_kg, 2)} Qtl)`);
+    }
 
     setActionLoading(true);
     try {
@@ -157,9 +165,16 @@ export default function GrainSalesAdminView() {
       return toast.error('Please fill all required fields');
     }
     
-    const rawQty = parseFloat(form.raw_material_kg) || 0;
-    const goodQty = parseFloat(form.good_material_kg) || 0;
-    const wastageQty = parseFloat(form.wastage_kg) || 0;
+    const rawQty = parseFloat(form.raw_material_kg);
+    const goodQty = parseFloat(form.good_material_kg);
+    const wastageQty = parseFloat(form.wastage_kg || '0');
+
+    if (isNaN(rawQty) || rawQty <= 0) {
+      return toast.error('Raw material quantity must be greater than 0');
+    }
+    if (isNaN(goodQty) || goodQty < 0 || isNaN(wastageQty) || wastageQty < 0) {
+      return toast.error('Good quantity and wastage cannot be negative');
+    }
 
     if (Math.abs((goodQty + wastageQty) - rawQty) > 0.01) {
       return toast.error('Good Quantity + Wastage must equal Total Raw Material');
@@ -230,11 +245,11 @@ export default function GrainSalesAdminView() {
       <div className="flex flex-col sm:flex-row gap-3 mb-5">
         <div className="relative flex-1">
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t("search_farmer_grain")} className="input-field pl-10" />
+          <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder={t("search_farmer_grain")} className="input-field pl-10" />
         </div>
         <div className="tab-nav mb-0 flex-shrink-0 overflow-x-auto">
           {statusTabs.map(s => (
-            <button key={s} className={`tab-btn capitalize ${filter === s ? 'active' : ''}`} onClick={() => setFilter(s)}>
+            <button key={s} className={`tab-btn capitalize ${filter === s ? 'active' : ''}`} onClick={() => { setFilter(s); resetPage(); }}>
               {s}
               {statusCounts[s] > 0 && (
                 <span className={`ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${filter === s ? 'bg-white/30 text-white' : 'bg-gray-200 text-gray-600'}`}>
@@ -250,7 +265,7 @@ export default function GrainSalesAdminView() {
         {/* Mobile cards */}
         <div className="sm:hidden divide-y divide-gray-100">
           {loading ? (
-            <div className="py-10 flex justify-center"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" /></div>
+            <ListSkeleton rows={4} />
           ) : filtered.length === 0 ? (
             <p className="text-center py-10 text-gray-400">No procurements found.</p>
           ) : filtered.map((s: any) => (
@@ -293,7 +308,7 @@ export default function GrainSalesAdminView() {
               <th>{t("farmer")}</th><th>{t("grain_grade")}</th><th>Good Qty (Quintals)</th><th>{t("est_amount")}</th><th>{t("status")}</th><th>{t("date")}</th><th>{t("action")}</th>
             </tr></thead>
             <tbody>
-              {loading ? <tr><td colSpan={7} className="text-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin mx-auto" /></td></tr>
+              {loading ? <tr><td colSpan={7} className="p-0"><TableSkeleton rows={5} /></td></tr>
                 : filtered.length === 0 ? <tr><td colSpan={7} className="text-center py-10 text-gray-400">No procurements found.</td></tr>
                   : filtered.map((s: any) => (
                     <tr key={s.id} onClick={() => setSelectedSale(s)} className="cursor-pointer hover:bg-gray-50 transition-colors">
@@ -347,6 +362,15 @@ export default function GrainSalesAdminView() {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.page_size}
+          total={pagination.total}
+          totalPages={pagination.total_pages}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          isFetching={isFetching}
+        />
       </div>
 
       {showLogModal && (

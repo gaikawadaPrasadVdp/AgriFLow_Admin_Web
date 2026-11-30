@@ -1,4 +1,4 @@
-import GrainProcurementView from '@/components/admin/GrainProcurementView';
+﻿import { LazyGrainProcurementView as GrainProcurementView } from '@/components/lazy/LazyViews';
 
 export default function GrainProcurementPage() {
   return <GrainProcurementView />;

@@ -1,4 +1,4 @@
-import SeedsInventoryView from '@/components/admin/SeedsInventoryView';
+﻿import { LazySeedsInventoryView as SeedsInventoryView } from '@/components/lazy/LazyViews';
 
 export default function AdminOpSeedsPage() {
   return <SeedsInventoryView />;

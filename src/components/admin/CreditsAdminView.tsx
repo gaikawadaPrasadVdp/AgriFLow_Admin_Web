@@ -2,11 +2,13 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import ledgerService from '@/services/ledgerService';
 import { useAuth } from '@/context/AuthContext';
 import { Search, IndianRupee, CheckCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { usePagination } from '@/hooks/usePagination';
 
 export default function CreditsAdminView() {
   const { t } = useTranslation();
@@ -15,11 +17,15 @@ export default function CreditsAdminView() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [payingId, setPayingId] = useState<string | null>(null);
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
 
-  const { data: transactions = [], isLoading } = useQuery<any[]>({
-    queryKey: ['admin-transactions'],
-    queryFn: () => ledgerService.getTransactions()
+  const { data: txResult, isLoading, isFetching } = useQuery<any>({
+    queryKey: ['admin-transactions', page, pageSize, filter],
+    queryFn: () => ledgerService.getTransactionsPaginated({ page, page_size: pageSize, direction: filter }),
+    placeholderData: keepPreviousData,
   });
+  const transactions = txResult?.items || [];
+  const pagination = txResult?.pagination || { page, page_size: pageSize, total: transactions.length, total_pages: 1 };
 
   const handleMarkPaid = async (txId: string) => {
     setPayingId(txId);
@@ -73,7 +79,7 @@ export default function CreditsAdminView() {
             <button
               key={s}
               className={`tab-btn capitalize ${filter === s ? 'active' : ''}`}
-              onClick={() => setFilter(s)}
+              onClick={() => { setFilter(s); resetPage(); }}
             >
               {s}
             </button>
@@ -85,7 +91,7 @@ export default function CreditsAdminView() {
         {/* Mobile cards */}
         <div className="sm:hidden divide-y divide-gray-100">
           {isLoading ? (
-            <div className="flex justify-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" /></div>
+            <ListSkeleton rows={4} />
           ) : filtered.length === 0 ? (
             <p className="text-center py-10 text-gray-400 text-sm">No transactions found.</p>
           ) : (
@@ -146,8 +152,8 @@ export default function CreditsAdminView() {
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-10">
-                    <div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin mx-auto" />
+                  <td colSpan={7} className="p-0">
+                    <TableSkeleton rows={5} />
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
@@ -195,6 +201,15 @@ export default function CreditsAdminView() {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.page_size}
+          total={pagination.total}
+          totalPages={pagination.total_pages}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          isFetching={isFetching}
+        />
       </div>
     </div>
   );

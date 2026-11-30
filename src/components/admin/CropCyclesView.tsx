@@ -2,20 +2,25 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
 import { Search, Sprout } from 'lucide-react';
+import { TableSkeleton, PaginationBar } from '@/components/ui';
+import { usePagination } from '@/hooks/usePagination';
 
 export default function CropCyclesView() {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
 
-  const { data, isLoading: loading, isError } = useQuery<any>({
-    queryKey: ['admin-crops'],
-    queryFn: () => managerService.getCrops(),
+  const { data, isLoading: loading, isFetching, isError } = useQuery<any>({
+    queryKey: ['admin-crops', page, pageSize, statusFilter],
+    queryFn: () => managerService.getCropsPaginated({ page, page_size: pageSize, status: statusFilter }),
+    placeholderData: keepPreviousData,
   });
-  const crops = Array.isArray(data) ? data : (data?.crops || []);
+  const crops = data?.items || [];
+  const pagination = data?.pagination || { page, page_size: pageSize, total: crops.length, total_pages: 1 };
 
   const filtered = crops.filter((c: any) => {
     const matchStatus = statusFilter === 'all' || c.status === statusFilter;
@@ -71,7 +76,7 @@ export default function CropCyclesView() {
             <button
               key={s}
               className={`tab-btn capitalize ${statusFilter === s ? 'active' : ''}`}
-              onClick={() => setStatusFilter(s)}
+              onClick={() => { setStatusFilter(s); resetPage(); }}
             >
               {t(s, s)}
             </button>
@@ -96,8 +101,8 @@ export default function CropCyclesView() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-10">
-                    <div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin mx-auto" />
+                  <td colSpan={7} className="p-0">
+                    <TableSkeleton rows={5} />
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
@@ -135,6 +140,15 @@ export default function CropCyclesView() {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.page_size}
+          total={pagination.total}
+          totalPages={pagination.total_pages}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          isFetching={isFetching}
+        />
       </div>
     </div>
   );

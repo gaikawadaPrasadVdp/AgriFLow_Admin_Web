@@ -1,8 +1,21 @@
 import { API_BASE_URL } from './config';
 import { ApiError, ValidationErrorDetail } from './errors';
 
+export interface PaginationMeta {
+  page: number;
+  page_size: number;
+  total: number;
+  total_pages: number;
+}
+
+export interface PaginatedResult<T = unknown> {
+  data: T[];
+  pagination: PaginationMeta;
+}
+
 interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | null | undefined>;
+  preserveEnvelope?: boolean;
 }
 
 export function getAuthToken(): string | null {
@@ -22,7 +35,7 @@ export function removeAuthToken(): void {
 }
 
 async function request<T = unknown>(endpoint: string, options: RequestOptions = {}): Promise<T> {
-  const { params, headers: customHeaders, ...customOptions } = options;
+  const { params, headers: customHeaders, preserveEnvelope, ...customOptions } = options;
 
   let url = endpoint.startsWith('http') ? endpoint : `${API_BASE_URL}${endpoint}`;
 
@@ -126,6 +139,10 @@ async function request<T = unknown>(endpoint: string, options: RequestOptions = 
     throw new ApiError(response.status, errorMessage, data, validationErrors);
   }
 
+  if (preserveEnvelope) {
+    return data as T;
+  }
+
   // If response has FastAPI SuccessResponse wrapper `{ success: true, data: ... }`
   if (data && typeof data === 'object' && 'success' in data && 'data' in data) {
     const wrapped = data as { success: boolean; data: T; message?: string };
@@ -138,6 +155,39 @@ async function request<T = unknown>(endpoint: string, options: RequestOptions = 
 export const apiClient = {
   get: <T = unknown>(endpoint: string, params?: RequestOptions['params'], options?: RequestOptions) =>
     request<T>(endpoint, { method: 'GET', params, ...options }),
+
+  getPaginated: async <T = unknown>(
+    endpoint: string,
+    params?: RequestOptions['params'],
+    options?: RequestOptions
+  ): Promise<PaginatedResult<T>> => {
+    const raw = await request<unknown>(endpoint, {
+      method: 'GET',
+      params,
+      ...options,
+      preserveEnvelope: true,
+    });
+    const list = Array.isArray(raw)
+      ? (raw as T[])
+      : Array.isArray((raw as { data?: T[] })?.data)
+        ? ((raw as { data: T[] }).data)
+        : [];
+    const reqPage = Number(params?.page) || 1;
+    const reqSize = Number(params?.page_size) || (list.length || 20);
+    const meta = (raw as { pagination?: Partial<PaginationMeta> })?.pagination;
+    const total = meta?.total ?? list.length;
+    const pageSize = meta?.page_size ?? reqSize;
+    const totalPages = meta?.total_pages ?? (total > 0 ? Math.ceil(total / pageSize) : 0);
+    return {
+      data: list,
+      pagination: {
+        page: meta?.page ?? reqPage,
+        page_size: pageSize,
+        total,
+        total_pages: totalPages,
+      },
+    };
+  },
 
   post: <T = unknown>(endpoint: string, body?: unknown, options?: RequestOptions) =>
     request<T>(endpoint, {

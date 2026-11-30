@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
 import managerService from '@/services/managerService';
 import { useAuth } from '@/context/AuthContext';
@@ -10,6 +10,8 @@ import { Search, Eye, Check, X, UserPlus, Trash2, Edit2, FileText, Upload, Exter
 import toast from 'react-hot-toast';
 import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
+import { ListSkeleton, PaginationBar, Skeleton, TableSkeleton } from '@/components/ui';
+import { usePagination } from '@/hooks/usePagination';
 
 export default function FarmersDirectoryView() {
   const { t } = useTranslation();
@@ -18,6 +20,7 @@ export default function FarmersDirectoryView() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<any>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -36,6 +39,11 @@ export default function FarmersDirectoryView() {
     e.preventDefault();
     if (!selected || !docFile) {
       toast.error('Please select a file to upload');
+      return;
+    }
+    const maxBytes = docType === 'avatar' ? 2 * 1024 * 1024 : 5 * 1024 * 1024;
+    if (docFile.size > maxBytes) {
+      toast.error(`File exceeds the ${docType === 'avatar' ? '2 MB' : '5 MB'} size limit`);
       return;
     }
     setDocUploading(true);
@@ -70,6 +78,15 @@ export default function FarmersDirectoryView() {
   const handleEditFarmer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editTarget) return;
+    const nameErr = validators.name(editForm.name);
+    if (nameErr) return toast.error(nameErr);
+    const phoneErr = validators.phone(sanitizeMobileInput(editForm.phone));
+    if (phoneErr) return toast.error(phoneErr);
+    const emailErr = validators.email(editForm.email.trim());
+    if (emailErr) return toast.error(emailErr);
+    if (editForm.acres_of_land !== '' && (isNaN(parseFloat(editForm.acres_of_land)) || parseFloat(editForm.acres_of_land) < 0)) {
+      return toast.error('Acres of land must be 0 or greater');
+    }
     setEditSaving(true);
     try {
       await adminService.updateFarmer(editTarget.id, editForm);
@@ -133,11 +150,13 @@ export default function FarmersDirectoryView() {
     validateField('phone', clean);
   };
 
-  const { data: farmersData, isLoading: loading } = useQuery<any>({
-    queryKey: ['admin-farmers'],
-    queryFn: () => adminService.getFarmers()
+  const { data: farmersResult, isLoading: loading, isFetching } = useQuery<any>({
+    queryKey: ['admin-farmers', page, pageSize, statusFilter, search],
+    queryFn: () => adminService.getFarmersPaginated({ page, page_size: pageSize, status: statusFilter, search }),
+    placeholderData: keepPreviousData,
   });
-  const farmers = Array.isArray(farmersData) ? farmersData : (farmersData?.farmers || []);
+  const farmers = farmersResult?.items || [];
+  const pagination = farmersResult?.pagination || { page, page_size: pageSize, total: farmers.length, total_pages: 1 };
 
   const loadDetail = async (id: string) => {
     setDetailLoading(true);
@@ -237,11 +256,11 @@ export default function FarmersDirectoryView() {
       <div className="flex flex-col sm:flex-row gap-3 mb-5">
         <div className="relative flex-1">
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t("search_by_name_phone")} className="input-field pl-10" />
+          <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder={t("search_by_name_phone")} className="input-field pl-10" />
         </div>
         <div className="tab-nav mb-0 flex-shrink-0">
           {['all', 'pending', 'active', 'rejected'].map(s => (
-            <button key={s} className={`tab-btn capitalize ${statusFilter === s ? 'active' : ''}`} onClick={() => setStatusFilter(s)}>{t(s)}</button>
+            <button key={s} className={`tab-btn capitalize ${statusFilter === s ? 'active' : ''}`} onClick={() => { setStatusFilter(s); resetPage(); }}>{t(s)}</button>
           ))}
         </div>
       </div>
@@ -251,7 +270,7 @@ export default function FarmersDirectoryView() {
         <div className={`glass-card overflow-hidden flex-1 ${selected ? 'hidden xl:block' : ''}`}>
           {/* Mobile cards */}
           <div className="sm:hidden divide-y divide-gray-100">
-            {loading ? <div className="flex justify-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" /></div>
+            {loading ? <ListSkeleton rows={4} />
               : filtered.length === 0 ? <p className="text-center py-10 text-gray-400 text-sm">{t('no_farmers_found')}</p>
               : filtered.map((f: any) => (
                 <div key={f.id} className="p-4 flex justify-between items-center cursor-pointer" onClick={() => { setSelected(f.id); loadDetail(f.id); }}>
@@ -274,7 +293,7 @@ export default function FarmersDirectoryView() {
                 <th>{t("farmer")}</th><th>{t("phone")}</th><th>{t("address")}</th><th>{t("acres")}</th><th>{t("status")}</th><th>{t("registered")}</th><th>{t("actions")}</th>
               </tr></thead>
               <tbody>
-                {loading ? <tr><td colSpan={7} className="text-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin mx-auto" /></td></tr>
+                {loading ? <tr><td colSpan={7} className="p-0"><TableSkeleton rows={5} /></td></tr>
                   : filtered.length === 0 ? <tr><td colSpan={7} className="text-center py-10 text-gray-400">{t("no_farmers_found")}</td></tr>
                     : filtered.map((f: any) => (
                       <tr key={f.id} className={`cursor-pointer ${selected === f.id ? 'bg-primary-50' : ''}`} onClick={() => { setSelected(f.id); loadDetail(f.id); }}>
@@ -319,6 +338,15 @@ export default function FarmersDirectoryView() {
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            page={pagination.page}
+            pageSize={pagination.page_size}
+            total={pagination.total}
+            totalPages={pagination.total_pages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            isFetching={isFetching}
+          />
         </div>
 
         {/* Detail Panel */}
@@ -329,7 +357,15 @@ export default function FarmersDirectoryView() {
                 <h3 className="font-bold text-gray-800">{t("farmer_details")}</h3>
                 <button onClick={() => { setSelected(null); setDetail(null); }} className="btn-icon"><X size={16} /></button>
               </div>
-              {detailLoading ? <div className="flex justify-center py-8"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" /></div>
+              {detailLoading ? (
+                <div className="space-y-3 py-4">
+                  <Skeleton className="h-16 w-16 rounded-full mx-auto" />
+                  <Skeleton className="h-4 w-1/2 mx-auto" />
+                  <Skeleton className="h-3 w-1/3 mx-auto" />
+                  <Skeleton className="h-24 w-full" />
+                  <Skeleton className="h-24 w-full" />
+                </div>
+              )
                 : detail && (() => {
                     const farmer = detail.farmer || detail;
                     const address = farmer.address || farmer.farmer_profile?.address || null;

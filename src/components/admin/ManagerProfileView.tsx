@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import authService from '@/services/authService';
 import toast from 'react-hot-toast';
+import validators from '@/utils/validators';
 import {
   User, Lock, Eye, EyeOff, Shield, Phone, Mail,
   CheckCircle, KeyRound, Edit3, Save, X
@@ -36,7 +37,10 @@ export default function ManagerProfileView() {
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editName.trim()) return toast.error('Name is required');
+    const nameErr = validators.name(editName.trim());
+    if (nameErr) return toast.error(nameErr);
+    const emailErr = validators.email(editEmail.trim());
+    if (emailErr) return toast.error(emailErr);
 
     setEditLoading(true);
     try {
@@ -88,8 +92,9 @@ export default function ManagerProfileView() {
 
     if (!oldPwd || !newPwd || !confirmPwd)
       return toast.error('All fields are required');
-    if (newPwd.length < 8)
-      return toast.error('New password must be at least 8 characters');
+    const pwdErr = validators.password(newPwd);
+    if (pwdErr)
+      return toast.error(pwdErr);
     if (newPwd !== confirmPwd)
       return toast.error('New passwords do not match');
     if (newPwd === oldPwd)

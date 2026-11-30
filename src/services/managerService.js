@@ -32,6 +32,31 @@ export const managerService = {
     };
   },
 
+  async getBankRequestsPaginated(params = {}) {
+    const [res, farmersRes] = await Promise.all([
+      apiClient.getPaginated(API_ENDPOINTS.FARMERS.BANK_REQUESTS, {
+        page: params.page || 1,
+        page_size: params.page_size || 20,
+        status: params.status && params.status !== 'all' ? params.status : undefined,
+      }),
+      apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => [])
+    ]);
+    const rawFarmers = Array.isArray(farmersRes) ? farmersRes : (farmersRes?.data || []);
+    const farmerList = Array.isArray(rawFarmers) ? rawFarmers : (rawFarmers?.farmers || []);
+    const farmerMap = new Map(farmerList.map((f) => [f.id, f]));
+    return {
+      items: res.data.map((r) => {
+        const farmer = farmerMap.get(r.farmer_id);
+        return {
+          ...r,
+          farmer_name: r.farmer_name || farmer?.name || 'Farmer',
+          farmer_phone: r.farmer_phone || farmer?.phone || '',
+        };
+      }),
+      pagination: res.pagination,
+    };
+  },
+
   async reviewBankRequest(requestId, status, notes, adminId) {
     return await apiClient.patch(API_ENDPOINTS.FARMERS.BANK_REQUEST_REVIEW(requestId), {
       approve: status === 'approved' || status === true,
@@ -82,6 +107,53 @@ export const managerService = {
     };
   },
 
+  async getVisitsPaginated(adminId, role, params = {}) {
+    const canListManagers = !role || role === 'super_admin' || role === 'admin';
+    const [visitsRes, farmersRes, cropsRes, managersRes] = await Promise.all([
+      apiClient.getPaginated(API_ENDPOINTS.FARM_VISITS.LIST_CREATE, {
+        page: params.page || 1,
+        page_size: params.page_size || 20,
+        status: params.status && params.status !== 'all' ? params.status : undefined,
+        search: params.search || undefined,
+      }),
+      apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => []),
+      apiClient.get(API_ENDPOINTS.CROPS.LIST_CREATE, { page_size: 100 }).catch(() => []),
+      canListManagers ? apiClient.get(API_ENDPOINTS.MANAGERS.LIST_CREATE, { page_size: 100 }).catch(() => []) : Promise.resolve([])
+    ]);
+
+    const rawFarmers = Array.isArray(farmersRes) ? farmersRes : (farmersRes?.data || []);
+    const farmerList = Array.isArray(rawFarmers) ? rawFarmers : (rawFarmers?.farmers || []);
+    const rawCrops = Array.isArray(cropsRes) ? cropsRes : (cropsRes?.data || []);
+    const rawManagers = Array.isArray(managersRes) ? managersRes : (managersRes?.data || []);
+    const managerList = Array.isArray(rawManagers) ? rawManagers : (rawManagers?.managers || []);
+
+    const farmerMap = new Map(farmerList.map((f) => [f.id, f]));
+    const cropMap = new Map(rawCrops.map((c) => [c.id, c]));
+    const managerMap = new Map(managerList.map((m) => [m.id, m]));
+
+    return {
+      items: visitsRes.data.map((v) => {
+        const farmer = farmerMap.get(v.farmer_id);
+        const crop = cropMap.get(v.crop_id);
+        const staff = v.staff_id ? managerMap.get(v.staff_id) : null;
+        return {
+          ...v,
+          admin_id: v.staff_id || v.admin_id || '',
+          staff_id: v.staff_id || v.admin_id || '',
+          image_url: v.image_url || (v.report && /^https?:\/\//i.test(v.report) ? v.report : null),
+          farmer_name: v.farmer_name || farmer?.name || 'Farmer',
+          farmer_phone: v.farmer_phone || farmer?.phone || '',
+          crop_address: v.crop_address || farmer?.farmer_profile?.address || farmer?.address || '',
+          crop_type: v.crop_type || crop?.crop_type || '',
+          sowing_date: v.sowing_date || crop?.sowing_date || '',
+          manager_name: v.manager_name || staff?.name || '',
+          manager_phone: v.manager_phone || staff?.phone || '',
+        };
+      }),
+      pagination: visitsRes.pagination,
+    };
+  },
+
   async getCrops() {
     const [res, farmersRes] = await Promise.all([
       apiClient.get(API_ENDPOINTS.CROPS.LIST_CREATE, { page_size: 100 }),
@@ -100,6 +172,31 @@ export const managerService = {
           farmer_phone: c.farmer_phone || farmer?.phone || '',
         };
       })
+    };
+  },
+
+  async getCropsPaginated(params = {}) {
+    const [res, farmersRes] = await Promise.all([
+      apiClient.getPaginated(API_ENDPOINTS.CROPS.LIST_CREATE, {
+        page: params.page || 1,
+        page_size: params.page_size || 20,
+        status: params.status && params.status !== 'all' ? params.status : undefined,
+      }),
+      apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => [])
+    ]);
+    const rawFarmers = Array.isArray(farmersRes) ? farmersRes : (farmersRes?.data || []);
+    const farmerList = Array.isArray(rawFarmers) ? rawFarmers : (rawFarmers?.farmers || []);
+    const farmerMap = new Map(farmerList.map((f) => [f.id, f]));
+    return {
+      items: res.data.map((c) => {
+        const farmer = farmerMap.get(c.farmer_id);
+        return {
+          ...c,
+          farmer_name: c.farmer_name || farmer?.name || 'Farmer',
+          farmer_phone: c.farmer_phone || farmer?.phone || '',
+        };
+      }),
+      pagination: res.pagination,
     };
   },
 
@@ -210,6 +307,61 @@ export const managerService = {
     return { slots };
   },
 
+  async getBookingSlotsPaginated(params = {}) {
+    const [bookingsRes, farmersRes, warehousesRes, slotsRes, salesRes] = await Promise.all([
+      apiClient.getPaginated(API_ENDPOINTS.BOOKINGS.LIST_CREATE, {
+        page: params.page || 1,
+        page_size: params.page_size || 20,
+        status: params.status && params.status !== 'all' ? params.status : undefined,
+        search: params.search || undefined,
+      }),
+      apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => []),
+      apiClient.get(API_ENDPOINTS.WAREHOUSES.LIST_CREATE).catch(() => []),
+      apiClient.get(API_ENDPOINTS.WAREHOUSE_SLOTS.LIST_CREATE).catch(() => []),
+      apiClient.get(API_ENDPOINTS.GRAIN_SALES.LIST_CREATE, { page_size: 100 }).catch(() => [])
+    ]);
+
+    const rawFarmers = Array.isArray(farmersRes) ? farmersRes : (farmersRes?.data || farmersRes?.farmers || []);
+    const rawWarehouses = Array.isArray(warehousesRes) ? warehousesRes : (warehousesRes?.data || warehousesRes?.warehouses || []);
+    const rawSlots = Array.isArray(slotsRes) ? slotsRes : (slotsRes?.data || []);
+    const rawSales = Array.isArray(salesRes) ? salesRes : (salesRes?.data || []);
+
+    const farmerList = Array.isArray(rawFarmers) ? rawFarmers : (rawFarmers?.farmers || []);
+    const warehouseList = Array.isArray(rawWarehouses) ? rawWarehouses : (rawWarehouses?.warehouses || []);
+    const slotList = Array.isArray(rawSlots) ? rawSlots : [];
+    const salesList = Array.isArray(rawSales) ? rawSales : (rawSales?.sales || []);
+
+    const farmerMap = new Map(farmerList.map((f) => [f.id, f]));
+    const warehouseMap = new Map(warehouseList.map((w) => [w.id, w]));
+    const slotMap = new Map(slotList.map((s) => [s.id, s]));
+    const saleMap = new Map(salesList.map((gs) => [gs.id, gs]));
+
+    return {
+      items: bookingsRes.data.map((b) => {
+        const farmer = farmerMap.get(b.farmer_id);
+        const warehouse = warehouseMap.get(b.warehouse_id);
+        const slot = b.warehouse_slot_id ? slotMap.get(b.warehouse_slot_id) : null;
+        const grainSale = b.grain_sale_id ? saleMap.get(b.grain_sale_id) : null;
+        return {
+          ...b,
+          farmer_name: farmer?.name || b.farmer_name || 'Farmer',
+          phone: farmer?.phone || b.phone || '',
+          farmer_phone: farmer?.phone || b.phone || '',
+          farmer_email: farmer?.email || '',
+          farmer_address: farmer?.farmer_profile?.address || farmer?.address || '',
+          warehouse_name: warehouse?.name || b.warehouse_name || 'Warehouse',
+          warehouse_address: warehouse?.address || '',
+          delivery_address: warehouse?.address || farmer?.farmer_profile?.address || farmer?.address || '',
+          start_time: slot?.start_time || b.start_time || '',
+          end_time: slot?.end_time || b.end_time || '',
+          quantity_kg: parseFloat(b.quantity_kg || 0),
+          grain_sale: grainSale || null,
+        };
+      }),
+      pagination: bookingsRes.pagination,
+    };
+  },
+
   async updateBookingStatus(slotId, status, notesOrWarehouse, adminName, adminId) {
     let mappedStatus = status;
     if (status === 'approved') mappedStatus = 'confirmed';
@@ -276,6 +428,50 @@ export const managerService = {
     });
 
     return { sales };
+  },
+
+  async getGrainSalesPaginated(params = {}) {
+    const [salesRes, farmersRes, bookingsRes] = await Promise.all([
+      apiClient.getPaginated(API_ENDPOINTS.GRAIN_SALES.LIST_CREATE, {
+        page: params.page || 1,
+        page_size: params.page_size || 20,
+        status: params.status && params.status !== 'all' ? params.status : undefined,
+        search: params.search || undefined,
+      }),
+      apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => []),
+      apiClient.get(API_ENDPOINTS.BOOKINGS.LIST_CREATE, { page_size: 100 }).catch(() => [])
+    ]);
+
+    const rawFarmers = Array.isArray(farmersRes) ? farmersRes : (farmersRes?.data || farmersRes?.farmers || []);
+    const rawBookings = Array.isArray(bookingsRes) ? bookingsRes : (bookingsRes?.data || []);
+    const farmerList = Array.isArray(rawFarmers) ? rawFarmers : (rawFarmers?.farmers || []);
+    const bookingList = Array.isArray(rawBookings) ? rawBookings : (rawBookings?.slots || []);
+    const farmerMap = new Map(farmerList.map((f) => [f.id, f]));
+    const bookingBySaleId = new Map(
+      bookingList.filter((b) => b.grain_sale_id).map((b) => [b.grain_sale_id, b])
+    );
+
+    return {
+      items: salesRes.data.map((s) => {
+        const farmer = farmerMap.get(s.farmer_id);
+        const linkedBooking = bookingBySaleId.get(s.id);
+        return {
+          ...s,
+          booking_slot_id: s.booking_slot_id || linkedBooking?.id || null,
+          farmer_name: farmer?.name || s.farmer_name || 'Farmer',
+          farmer_phone: farmer?.phone || s.farmer_phone || '',
+          farmer_email: farmer?.email || '',
+          farmer_address: farmer?.farmer_profile?.address || farmer?.address || '',
+          raw_material_kg: parseFloat(s.raw_material_kg || 0),
+          good_material_kg: parseFloat(s.good_material_kg || 0),
+          wastage_kg: parseFloat(s.wastage_kg || 0),
+          price_per_kg: s.price_per_kg ? parseFloat(s.price_per_kg) : null,
+          offered_price_per_kg: s.offered_price_per_kg ? parseFloat(s.offered_price_per_kg) : null,
+          total_amount: parseFloat(s.total_amount || 0)
+        };
+      }),
+      pagination: salesRes.pagination,
+    };
   },
 
   async procureGrainBooking(procData, adminId, adminName) {

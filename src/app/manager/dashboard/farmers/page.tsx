@@ -1,4 +1,4 @@
-import FarmersDirectoryView from '@/components/admin/FarmersDirectoryView';
+﻿import { LazyFarmersDirectoryView as FarmersDirectoryView } from '@/components/lazy/LazyViews';
 
 export default function FarmersPage() {
   return <FarmersDirectoryView />;

@@ -1,4 +1,4 @@
-import ReportsView from '@/components/admin/ReportsView';
+﻿import { LazyReportsView as ReportsView } from '@/components/lazy/LazyViews';
 
 export default function ReportsPage() {
   return <ReportsView />;

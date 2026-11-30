@@ -1,12 +1,14 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import ledgerService from '@/services/ledgerService';
 import { useAuth } from '@/context/AuthContext';
 import { FileText, Search, Printer, CheckCircle, IndianRupee } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
+import { PaginationBar, TableSkeleton } from '@/components/ui';
+import { usePagination } from '@/hooks/usePagination';
 
 function escapeHtml(val: unknown): string {
   return String(val ?? '')
@@ -24,11 +26,15 @@ export default function BillingView() {
   const [search, setSearch] = useState('');
   const [refFilter, setRefFilter] = useState('all');
   const [payingId, setPayingId] = useState<string | null>(null);
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
 
-  const { data: transactions = [], isLoading: txLoading } = useQuery<any[]>({
-    queryKey: ['admin-billing-tx'],
-    queryFn: () => ledgerService.getTransactions()
+  const { data: txResult, isLoading: txLoading, isFetching } = useQuery<any>({
+    queryKey: ['admin-billing-tx', page, pageSize, refFilter],
+    queryFn: () => ledgerService.getTransactionsPaginated({ page, page_size: pageSize, reference_type: refFilter }),
+    placeholderData: keepPreviousData,
   });
+  const transactions = useMemo<any[]>(() => txResult?.items || [], [txResult]);
+  const pagination = txResult?.pagination || { page, page_size: pageSize, total: transactions.length, total_pages: 1 };
 
   const summary = useMemo(() => {
     const collected = transactions
@@ -195,7 +201,7 @@ export default function BillingView() {
             ].map(tab => (
               <button
                 key={tab.id}
-                onClick={() => setRefFilter(tab.id)}
+                onClick={() => { setRefFilter(tab.id); resetPage(); }}
                 className={`tab-btn ${refFilter === tab.id ? 'active' : ''}`}
               >
                 {tab.label}
@@ -228,8 +234,8 @@ export default function BillingView() {
             <tbody>
               {txLoading ? (
                 <tr>
-                  <td colSpan={6} className="text-center py-8">
-                    <div className="w-6 h-6 border-2 border-primary-200 border-t-primary-600 rounded-full animate-spin mx-auto" />
+                  <td colSpan={6} className="p-0">
+                    <TableSkeleton rows={5} />
                   </td>
                 </tr>
               ) : filteredTx.length === 0 ? (
@@ -285,6 +291,15 @@ export default function BillingView() {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.page_size}
+          total={pagination.total}
+          totalPages={pagination.total_pages}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          isFetching={isFetching}
+        />
       </div>
     </div>
   );

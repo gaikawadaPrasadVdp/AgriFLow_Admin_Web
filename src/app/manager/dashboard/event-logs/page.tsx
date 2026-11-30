@@ -1,4 +1,4 @@
-import EventLogsView from '@/components/admin/EventLogsView';
+﻿import { LazyEventLogsView as EventLogsView } from '@/components/lazy/LazyViews';
 
 export default function EventLogsPage() {
   return <EventLogsView />;

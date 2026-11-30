@@ -1,4 +1,4 @@
-import WarehouseView from '@/components/admin/WarehouseView';
+﻿import { LazyWarehouseView as WarehouseView } from '@/components/lazy/LazyViews';
 
 export default function WarehousePage() {
   return <WarehouseView />;

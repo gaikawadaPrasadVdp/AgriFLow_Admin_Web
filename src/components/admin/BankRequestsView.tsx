@@ -2,16 +2,19 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
 import { useAuth } from '@/context/AuthContext';
 import { Search, Check, X, Landmark } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { TableSkeleton, PaginationBar } from '@/components/ui';
+import { usePagination } from '@/hooks/usePagination';
 
 export default function BankRequestsView() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -21,16 +24,21 @@ export default function BankRequestsView() {
 
   const isSuperAdmin = user?.role === 'super_admin';
 
-  const { data, isLoading: loading, isError } = useQuery<any>({
-    queryKey: ['bank-change-requests'],
-    queryFn: () => managerService.getBankRequests(),
+  const { data, isLoading: loading, isFetching, isError } = useQuery<any>({
+    queryKey: ['bank-change-requests', page, pageSize, statusFilter],
+    queryFn: () => managerService.getBankRequestsPaginated({ page, page_size: pageSize, status: statusFilter }),
     enabled: isSuperAdmin,
+    placeholderData: keepPreviousData,
   });
-  const requests = Array.isArray(data) ? data : (data?.requests || []);
+  const requests = data?.items || [];
+  const pagination = data?.pagination || { page, page_size: pageSize, total: requests.length, total_pages: 1 };
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewTarget) return;
+    if (!reviewTarget.approve && !adminNotes.trim()) {
+      return toast.error('Please enter a reason for rejecting this request');
+    }
     setSaving(true);
     try {
       await managerService.reviewBankRequest(
@@ -144,8 +152,8 @@ export default function BankRequestsView() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-10">
-                    <div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin mx-auto" />
+                  <td colSpan={7} className="p-0">
+                    <TableSkeleton rows={5} />
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
@@ -207,6 +215,15 @@ export default function BankRequestsView() {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.page_size}
+          total={pagination.total}
+          totalPages={pagination.total_pages}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          isFetching={isFetching}
+        />
       </div>
 
       {reviewTarget && (

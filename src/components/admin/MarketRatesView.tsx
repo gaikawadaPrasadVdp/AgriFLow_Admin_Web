@@ -8,6 +8,8 @@ import marketService from '@/services/marketService';
 import { CACHE_TIMES } from '@/lib/queryConfig';
 import { TrendingUp, Plus, X, CheckCircle, Edit, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { GridSkeleton, PaginationBar } from '@/components/ui';
+import { usePagination, paginateArray } from '@/hooks/usePagination';
 
 const CROP_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane'];
 const GRADES = ['A', 'B', 'C'] as const;
@@ -19,6 +21,7 @@ export default function MarketRatesView() {
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(9);
   const [form, setForm] = useState({ id: null as string | null, crop_type: 'Rice', grade: 'A', price_per_kg: '' });
   const [bulkPrices, setBulkPrices] = useState({ A: '', B: '', C: '' });
 
@@ -35,6 +38,17 @@ export default function MarketRatesView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (form.id) {
+      const price = parseFloat(form.price_per_kg);
+      if (isNaN(price) || price <= 0) { toast.error('Enter a valid price greater than 0'); return; }
+    } else {
+      const entries = GRADES.filter(g => bulkPrices[g] !== '');
+      if (!entries.length) { toast.error('Enter at least one grade price'); return; }
+      for (const g of entries) {
+        const price = parseFloat(bulkPrices[g]);
+        if (isNaN(price) || price <= 0) { toast.error(`Grade ${g} price must be greater than 0`); return; }
+      }
+    }
     setSaving(true);
     try {
       if (form.id) {
@@ -42,7 +56,6 @@ export default function MarketRatesView() {
         toast.success(t('rate_updated'));
       } else {
         const entries = GRADES.filter(g => bulkPrices[g] !== '');
-        if (!entries.length) { toast.error('Enter at least one grade price'); setSaving(false); return; }
         await Promise.all(entries.map(g =>
           marketService.setRate({ crop_type: form.crop_type, grade: g, price_per_kg: parseFloat(bulkPrices[g]), effective_date: today }, user?.id)
         ));
@@ -68,13 +81,13 @@ export default function MarketRatesView() {
 
       <div className="relative mb-6">
         <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t("search_crop_type")} className="input-field pl-10" />
+        <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder={t("search_crop_type")} className="input-field pl-10" />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-        {loading ? <div className="col-span-full flex justify-center py-10"><div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" /></div>
+        {loading ? <GridSkeleton count={6} />
           : Object.keys(grouped).length === 0 ? <p className="col-span-full text-center py-10 text-gray-400">{t("no_rates_configured")}</p>
-            : Object.entries(grouped).map(([crop, cropRates]: [string, any]) => (
+            : paginateArray(Object.entries(grouped), page, pageSize).items.map(([crop, cropRates]: [string, any]) => (
               <div key={crop} className="glass-card overflow-hidden">
                 <div className="p-4 bg-gradient-to-r from-primary-50 to-white border-b border-gray-100 flex items-center gap-3">
                   <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center text-lg">🌾</div>
@@ -101,6 +114,23 @@ export default function MarketRatesView() {
             ))
         }
       </div>
+
+      {!loading && (() => {
+        const { pagination } = paginateArray(Object.entries(grouped), page, pageSize);
+        return (
+          <div className="mt-6 glass-card overflow-hidden">
+            <PaginationBar
+              page={pagination.page}
+              pageSize={pagination.page_size}
+              total={pagination.total}
+              totalPages={pagination.total_pages}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              pageSizeOptions={[6, 9, 18, 36]}
+            />
+          </div>
+        );
+      })()}
 
       {showModal && (
         <div className="modal-overlay" onClick={() => setShowModal(false)}>

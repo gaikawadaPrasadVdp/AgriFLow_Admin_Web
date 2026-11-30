@@ -1,6 +1,6 @@
 'use client';
 
-import LoadingSpinner from '@/components/shared/LoadingSpinner';
+import { DashboardSkeleton } from '@/components/ui';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
@@ -34,7 +34,7 @@ export default function SuperAdminDashboardView() {
   });
   const managers = Array.isArray(managersData) ? managersData : (managersData?.managers || []);
 
-  if (loading) return <LoadingSpinner />;
+  if (loading) return <DashboardSkeleton />;
   if (isError) {
     return (
       <div className="glass-card p-8 text-center text-red-600">
