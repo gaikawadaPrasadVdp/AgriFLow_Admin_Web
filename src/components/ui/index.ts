@@ -9,3 +9,4 @@ export * from './Skeleton';
 export * from './Tabs';
 export * from './Alert';
 export * from './PaginationBar';
+export * from './SortableTh';

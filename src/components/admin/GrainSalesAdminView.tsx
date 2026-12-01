@@ -9,7 +9,7 @@ import { Wheat, Search, CheckCircle, X, Plus, ClipboardCheck, Edit2, IndianRupee
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
-import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 const GRAIN_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane'];
@@ -18,7 +18,7 @@ export default function GrainSalesAdminView() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -42,8 +42,8 @@ export default function GrainSalesAdminView() {
   });
 
   const { data: salesResult, isLoading: loading, isFetching } = useQuery<any>({
-    queryKey: ['admin-grain-sales', page, pageSize, filter, search],
-    queryFn: () => managerService.getGrainSalesPaginated({ page, page_size: pageSize, status: filter, search }),
+    queryKey: ['admin-grain-sales', page, pageSize, filter, search, sort, order],
+    queryFn: () => managerService.getGrainSalesPaginated({ page, page_size: pageSize, status: filter, search, sort, order }),
     placeholderData: keepPreviousData,
   });
   const sales = salesResult?.items || [];
@@ -305,7 +305,13 @@ export default function GrainSalesAdminView() {
         <div className="hidden sm:block table-container">
           <table className="data-table">
             <thead><tr>
-              <th>{t("farmer")}</th><th>{t("grain_grade")}</th><th>Good Qty (Quintals)</th><th>{t("est_amount")}</th><th>{t("status")}</th><th>{t("date")}</th><th>{t("action")}</th>
+              <th>{t("farmer")}</th>
+              <SortableTh label={t("grain_grade")} column="grain_type" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <SortableTh label="Good Qty (Quintals)" column="good_material_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <SortableTh label={t("est_amount")} column="total_amount" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <SortableTh label={t("status")} column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <SortableTh label={t("date")} column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <th>{t("action")}</th>
             </tr></thead>
             <tbody>
               {loading ? <tr><td colSpan={7} className="p-0"><TableSkeleton rows={5} /></td></tr>
@@ -380,7 +386,7 @@ export default function GrainSalesAdminView() {
               <div className="flex items-center gap-3"><div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center"><Wheat size={20} className="text-amber-600" /></div><div><h3 className="font-bold text-gray-800">Log Received Crop</h3></div></div>
               <button onClick={() => setShowLogModal(false)} className="btn-icon"><X size={18} /></button>
             </div>
-            <form id="log-crop-form" onSubmit={handleLogCrop} className="modal-body space-y-4">
+            <form id="log-crop-form" onSubmit={handleLogCrop} noValidate className="modal-body space-y-4">
               
               <div>
                 <label className="label">Farmer *</label>
@@ -509,7 +515,7 @@ export default function GrainSalesAdminView() {
               </div>
               <button onClick={() => setReviewTarget(null)} className="btn-icon"><X size={18} /></button>
             </div>
-            <form onSubmit={handleReviewSubmit} className="modal-body space-y-4">
+            <form onSubmit={handleReviewSubmit} noValidate className="modal-body space-y-4">
               <div className="flex gap-2">
                 <button type="button" onClick={() => setReviewForm(f => ({ ...f, approve: true }))}
                   className={`flex-1 py-2 rounded-xl text-sm font-semibold border ${reviewForm.approve ? 'bg-green-600 text-white border-green-600' : 'bg-white text-gray-600 border-gray-200'}`}>
@@ -560,7 +566,7 @@ export default function GrainSalesAdminView() {
               </div>
               <button onClick={() => setYieldTarget(null)} className="btn-icon"><X size={18} /></button>
             </div>
-            <form onSubmit={handleYieldSubmit} className="modal-body space-y-4">
+            <form onSubmit={handleYieldSubmit} noValidate className="modal-body space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="label">Good Seed (Qtl)</label>
@@ -594,7 +600,7 @@ export default function GrainSalesAdminView() {
               </div>
               <button onClick={() => setPayTarget(null)} className="btn-icon"><X size={18} /></button>
             </div>
-            <form onSubmit={handlePaySubmit} className="modal-body space-y-4">
+            <form onSubmit={handlePaySubmit} noValidate className="modal-body space-y-4">
               <div>
                 <label className="label">Payment / UPI Reference (Optional)</label>
                 <input value={payRef} onChange={e => setPayRef(e.target.value)} className="input-field" placeholder="e.g. UTR-98234123 or Cash voucher" />

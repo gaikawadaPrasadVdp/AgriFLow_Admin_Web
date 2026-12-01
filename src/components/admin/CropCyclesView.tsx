@@ -5,18 +5,18 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
 import { Search, Sprout } from 'lucide-react';
-import { TableSkeleton, PaginationBar } from '@/components/ui';
+import { TableSkeleton, PaginationBar, SortableTh } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function CropCyclesView() {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
   const { data, isLoading: loading, isFetching, isError } = useQuery<any>({
-    queryKey: ['admin-crops', page, pageSize, statusFilter],
-    queryFn: () => managerService.getCropsPaginated({ page, page_size: pageSize, status: statusFilter }),
+    queryKey: ['admin-crops', page, pageSize, statusFilter, search, sort, order],
+    queryFn: () => managerService.getCropsPaginated({ page, page_size: pageSize, status: statusFilter, search, sort, order }),
     placeholderData: keepPreviousData,
   });
   const crops = data?.items || [];
@@ -66,7 +66,7 @@ export default function CropCyclesView() {
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); resetPage(); }}
             placeholder="Search by farmer or crop type..."
             className="input-field pl-10"
           />
@@ -90,11 +90,11 @@ export default function CropCyclesView() {
             <thead>
               <tr>
                 <th>Farmer</th>
-                <th>Crop Type</th>
-                <th>Acres</th>
-                <th>Sowing Date</th>
+                <SortableTh label="Crop Type" column="crop_type" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label="Acres" column="acres" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label="Sowing Date" column="sowing_date" currentSort={sort} currentOrder={order} onSort={toggleSort} />
                 <th>Expected Harvest</th>
-                <th>Status</th>
+                <SortableTh label="Status" column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
                 <th>Notes</th>
               </tr>
             </thead>

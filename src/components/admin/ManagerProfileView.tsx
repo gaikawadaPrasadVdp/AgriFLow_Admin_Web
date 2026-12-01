@@ -192,7 +192,7 @@ export default function ManagerProfileView() {
         )}
 
         {editMode && (
-          <form onSubmit={handleUpdateProfile} className="space-y-4">
+          <form onSubmit={handleUpdateProfile} noValidate className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1.5">
                 Full Name <span className="text-red-500">*</span>
@@ -278,7 +278,7 @@ export default function ManagerProfileView() {
           </div>
         )}
 
-        <form onSubmit={handleChangePassword} className="space-y-4">
+        <form onSubmit={handleChangePassword} noValidate className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1.5">
               {t('current_password')}

@@ -8,7 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { Search, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
-import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function EventLogsView() {
@@ -16,15 +16,15 @@ export default function EventLogsView() {
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'super_admin';
   const [search, setSearch] = useState('');
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
   const { data: logsResult, isLoading: loading, isFetching } = useQuery<any>({
-    queryKey: ['admin-event-logs', page, pageSize, search],
+    queryKey: ['admin-event-logs', page, pageSize, search, sort, order],
     enabled: isSuperAdmin,
     placeholderData: keepPreviousData,
     queryFn: async () => {
       try {
-        const res = await adminService.getAuditLogsPaginated({ page, page_size: pageSize, search });
+        const res = await adminService.getAuditLogsPaginated({ page, page_size: pageSize, search, sort, order });
         return {
           items: (res.items || []).map((log: any) => ({
             id: log.id,
@@ -179,10 +179,10 @@ export default function EventLogsView() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-gray-50">
-                <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">{t("timestamp") || "Timestamp"}</th>
+                <SortableTh label={t("timestamp") || "Timestamp"} column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider" />
                 <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">{t("manager") || "Manager"}</th>
-                <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">{t("action") || "Action"}</th>
-                <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">{t("entity_affected") || "Farmer / Entity"}</th>
+                <SortableTh label={t("action") || "Action"} column="action" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider" />
+                <SortableTh label={t("entity_affected") || "Farmer / Entity"} column="entity_type" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider" />
                 <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">{t("details") || "Details"}</th>
               </tr>
             </thead>

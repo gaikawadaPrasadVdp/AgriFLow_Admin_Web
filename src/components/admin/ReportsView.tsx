@@ -293,7 +293,7 @@ export default function ReportsView() {
           {REPORT_TYPES.map(r => (
             <button
               key={r.id}
-              onClick={() => setReportType(r.id)}
+              onClick={() => { setReportType(r.id); resetPage(); }}
               className={`flex flex-col items-center gap-1.5 p-3 rounded-xl border text-center transition-all ${reportType === r.id ? 'bg-primary-50 border-primary-400 text-primary-700' : 'border-gray-100 text-gray-500 hover:bg-gray-50'}`}
             >
               {r.icon}
@@ -307,7 +307,7 @@ export default function ReportsView() {
             {DATE_RANGES.map(r => (
               <button
                 key={r.id}
-                onClick={() => setDateRange(r.id)}
+                onClick={() => { setDateRange(r.id); resetPage(); }}
                 className={`tab-btn ${dateRange === r.id ? 'active' : ''}`}
               >
                 {r.label}
@@ -315,9 +315,9 @@ export default function ReportsView() {
             ))}
             {dateRange === 'custom' && (
               <div className="flex items-center gap-2 ml-2">
-                <input type="date" value={customStart} onChange={e => setCustomStart(e.target.value)} className="input-field py-1.5 text-sm" />
+                <input type="date" value={customStart} onChange={e => { setCustomStart(e.target.value); resetPage(); }} className="input-field py-1.5 text-sm" />
                 <span className="text-gray-400 text-sm">to</span>
-                <input type="date" value={customEnd} onChange={e => setCustomEnd(e.target.value)} className="input-field py-1.5 text-sm" />
+                <input type="date" value={customEnd} onChange={e => { setCustomEnd(e.target.value); resetPage(); }} className="input-field py-1.5 text-sm" />
               </div>
             )}
           </div>

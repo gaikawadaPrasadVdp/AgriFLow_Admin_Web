@@ -84,6 +84,8 @@ export const adminService = {
       page: params.page || 1,
       page_size: params.page_size || 20,
       search: params.search || undefined,
+      sort: params.sort || undefined,
+      order: params.order || undefined,
     });
     return { items: res.data, pagination: res.pagination };
   },
@@ -95,6 +97,8 @@ export const adminService = {
       page_size: params.page_size || 20,
       status: params.status && params.status !== 'all' ? params.status : undefined,
       search: params.search || undefined,
+      sort: params.sort || undefined,
+      order: params.order || undefined,
     });
     return {
       items: res.data.map((f) => ({
@@ -265,6 +269,8 @@ export const adminService = {
       page_size: params.page_size || 20,
       status: params.status && params.status !== 'all' ? params.status : undefined,
       search: params.search || undefined,
+      sort: params.sort || undefined,
+      order: params.order || undefined,
     });
     return { items: res.data, pagination: res.pagination };
   },
@@ -405,6 +411,8 @@ export const adminService = {
         page_size: params.page_size || 20,
         status: params.status && params.status !== 'all' ? params.status : undefined,
         search: params.search || undefined,
+        sort: params.sort || undefined,
+        order: params.order || undefined,
       }),
       apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => []),
       apiClient.get(API_ENDPOINTS.SEEDS.LIST_CREATE).catch(() => [])

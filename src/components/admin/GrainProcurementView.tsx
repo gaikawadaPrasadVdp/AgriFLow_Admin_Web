@@ -8,7 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { Wheat, Search, ClipboardCheck, X, ShieldCheck, Eye, Info, CheckCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
-import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function GrainProcurementView() {
@@ -21,7 +21,7 @@ export default function GrainProcurementView() {
   const [selectedBooking, setSelectedBooking] = useState<any>(null);
   const [procureBooking, setProcureBooking] = useState<any>(null);
   const [saving, setSaving] = useState(false);
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
   const [form, setForm] = useState({
     received_quantity: '',
@@ -32,8 +32,8 @@ export default function GrainProcurementView() {
   });
 
   const { data: bookingsResult, isLoading: loading, isFetching } = useQuery<any>({
-    queryKey: ['admin-booking-slots-confirmed', page, pageSize, search],
-    queryFn: () => managerService.getBookingSlotsPaginated({ page, page_size: pageSize, status: 'confirmed', search }),
+    queryKey: ['admin-booking-slots-confirmed', page, pageSize, search, sort, order],
+    queryFn: () => managerService.getBookingSlotsPaginated({ page, page_size: pageSize, status: 'confirmed', search, sort, order }),
     placeholderData: keepPreviousData,
   });
   const approvedBookings = bookingsResult?.items || [];
@@ -222,10 +222,10 @@ export default function GrainProcurementView() {
                   <tr>
                     <th>Farmer ID / Name</th>
                     <th>Mobile</th>
-                    <th>Crop</th>
-                    <th>Quantity (Qtl)</th>
+                    <SortableTh label="Crop" column="grain_type" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                    <SortableTh label="Quantity (Qtl)" column="quantity_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
                     <th>Warehouse</th>
-                    <th>Date / Approved Slot</th>
+                    <SortableTh label="Date / Approved Slot" column="booking_date" currentSort={sort} currentOrder={order} onSort={toggleSort} />
                     <th>Actions</th>
                   </tr>
                 </thead>
@@ -325,7 +325,7 @@ export default function GrainProcurementView() {
               {!saving && <button onClick={() => setProcureBooking(null)} className="btn-icon"><X size={18} /></button>}
             </div>
 
-            <form onSubmit={handleProcureSubmit} className="modal-body space-y-4">
+            <form onSubmit={handleProcureSubmit} noValidate className="modal-body space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="label">Actual Received Qty (Quintals) *</label>

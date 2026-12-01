@@ -9,7 +9,7 @@ import { Shield, Plus, X, CheckCircle, Search, Edit2, Ban, Play } from 'lucide-r
 import toast from 'react-hot-toast';
 import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
-import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function ManageAdminsView() {
@@ -19,7 +19,7 @@ export default function ManageAdminsView() {
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
   const [form, setForm] = useState({ id: null as string | null, name: '', phone: '', email: '', password: '', status: 'active' });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
 
@@ -58,8 +58,8 @@ export default function ManageAdminsView() {
   };
 
   const { data: managersResult, isLoading: loading, isFetching } = useQuery<any>({
-    queryKey: ['superadmin-managers', page, pageSize, search],
-    queryFn: () => adminService.getManagersPaginated({ page, page_size: pageSize, search }),
+    queryKey: ['superadmin-managers', page, pageSize, search, sort, order],
+    queryFn: () => adminService.getManagersPaginated({ page, page_size: pageSize, search, sort, order }),
     placeholderData: keepPreviousData,
   });
   const managers = managersResult?.items || [];
@@ -155,11 +155,11 @@ export default function ManageAdminsView() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-gray-50">
-                <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">{t("name")}</th>
-                <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">{t("phone")}</th>
-                <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">{t("email")}</th>
-                <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">{t("status")}</th>
-                <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">{t("created")}</th>
+                <SortableTh label={t("name")} column="name" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider" />
+                <SortableTh label={t("phone")} column="phone" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider" />
+                <SortableTh label={t("email")} column="email" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider" />
+                <SortableTh label={t("status")} column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider" />
+                <SortableTh label={t("created")} column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider" />
                 <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider text-right">{t("actions")}</th>
               </tr>
             </thead>

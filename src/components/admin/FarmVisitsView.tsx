@@ -39,7 +39,7 @@ export default function FarmVisitsView() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(12);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, setSortOrder } = usePagination(12, 'scheduled_date', 'asc');
   const [selectedPhoto, setSelectedPhoto] = useState<Record<string, string>>({});
   const [selectedPhotoPath, setSelectedPhotoPath] = useState<Record<string, string>>({});
   const [visitReportText, setVisitReportText] = useState<Record<string, string>>({});
@@ -66,8 +66,8 @@ export default function FarmVisitsView() {
   const managers = Array.isArray(managersData) ? managersData : (managersData?.managers || []);
 
   const { data: visitsResult, isLoading: loading, isFetching } = useQuery<any>({
-    queryKey: ['admin-visits', user?.id, user?.role, page, pageSize, filter, search],
-    queryFn: () => managerService.getVisitsPaginated(user?.id, user?.role, { page, page_size: pageSize, status: filter, search }),
+    queryKey: ['admin-visits', user?.id, user?.role, page, pageSize, filter, search, sort, order],
+    queryFn: () => managerService.getVisitsPaginated(user?.id, user?.role, { page, page_size: pageSize, status: filter, search, sort, order }),
     enabled: !!user?.id,
     placeholderData: keepPreviousData,
   });
@@ -392,6 +392,20 @@ export default function FarmVisitsView() {
             </button>
           ))}
         </div>
+        <select
+          aria-label="Sort farm visits"
+          value={`${sort}:${order}`}
+          onChange={e => {
+            const [s, o] = e.target.value.split(':');
+            setSortOrder(s, o as 'asc' | 'desc');
+          }}
+          className="input-field w-full sm:w-44 py-2 text-xs flex-shrink-0"
+        >
+          <option value="scheduled_date:asc">Sort: Earliest Scheduled</option>
+          <option value="scheduled_date:desc">Sort: Latest Scheduled</option>
+          <option value="created_at:desc">Sort: Recently Created</option>
+          <option value="status:asc">Sort: Status</option>
+        </select>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -623,7 +637,7 @@ export default function FarmVisitsView() {
               <button onClick={() => setShowAddModal(false)} className="btn-icon"><X size={18} /></button>
             </div>
             
-            <form onSubmit={handleAddVisit} className="modal-body space-y-4">
+            <form onSubmit={handleAddVisit} noValidate className="modal-body space-y-4">
               <div>
                 <label className="label">Select Crop &amp; Farmer *</label>
                 <select 

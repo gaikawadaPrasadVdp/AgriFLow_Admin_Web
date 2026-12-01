@@ -157,7 +157,7 @@ export default function ContactPage() {
                     </Button>
                   </div>
                 ) : (
-                  <form onSubmit={handleSubmit} className="space-y-4">
+                  <form onSubmit={handleSubmit} noValidate className="space-y-4">
                     <Input
                       label="Farmer / Contact Name"
                       placeholder="e.g. Ramesh Kumar"

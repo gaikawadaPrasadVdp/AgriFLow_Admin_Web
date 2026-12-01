@@ -12,13 +12,13 @@ import FieldError from '@/components/shared/FieldError';
 import { useAuth } from '@/context/AuthContext';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
 import { CardSkeleton, PaginationBar, Skeleton } from '@/components/ui';
-import { usePagination, paginateArray } from '@/hooks/usePagination';
+import { usePagination, paginateArray, sortArray } from '@/hooks/usePagination';
 
 export default function WarehouseView() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const { page, pageSize, setPage, setPageSize } = usePagination(10);
+  const { page, pageSize, sort, order, setPage, setPageSize, setSortOrder } = usePagination(10, 'name', 'asc');
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ name: '', address: '', total_capacity_kg: '' });
@@ -130,15 +130,33 @@ export default function WarehouseView() {
     finally { setSaving(false); }
   };
 
+  const sortedWarehouses = sortArray(warehouses, sort, order);
+
   return (
     <div className="animate-fade-in">
       <div className="page-header">
         <div><h1 className="page-title">{t('warehouse')}</h1><p className="page-subtitle">{t("warehouse_desc")}</p></div>
-        {(user?.role === 'super_admin' || user?.role === 'admin') && (
-          <button onClick={() => { setForm({ name: '', address: '', total_capacity_kg: '' }); setFieldErrors({}); setShowModal(true); }} className="btn-primary flex items-center gap-2">
-            <Plus size={16} />{t('add_warehouse')}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Sort warehouses"
+            value={`${sort}:${order}`}
+            onChange={e => {
+              const [s, o] = e.target.value.split(':');
+              setSortOrder(s, o as 'asc' | 'desc');
+            }}
+            className="input-field w-44 py-2 text-xs"
+          >
+            <option value="name:asc">Sort: Name (A-Z)</option>
+            <option value="name:desc">Sort: Name (Z-A)</option>
+            <option value="current_load_kg:desc">Sort: Highest Load</option>
+            <option value="total_capacity_kg:desc">Sort: Highest Capacity</option>
+          </select>
+          {(user?.role === 'super_admin' || user?.role === 'admin') && (
+            <button onClick={() => { setForm({ name: '', address: '', total_capacity_kg: '' }); setFieldErrors({}); setShowModal(true); }} className="btn-primary flex items-center gap-2">
+              <Plus size={16} />{t('add_warehouse')}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
@@ -148,8 +166,8 @@ export default function WarehouseView() {
               {Array.from({ length: 3 }).map((_, i) => <CardSkeleton key={i} />)}
             </div>
           )
-            : warehouses.length === 0 ? <p className="text-gray-400 text-center py-10">{t("no_warehouses")}</p>
-              : paginateArray(warehouses, page, pageSize).items.map((w: any) => {
+            : sortedWarehouses.length === 0 ? <p className="text-gray-400 text-center py-10">{t("no_warehouses")}</p>
+              : paginateArray(sortedWarehouses, page, pageSize).items.map((w: any) => {
                 const totalCap = w.total_capacity_kg || 1;
                 const currentLoad = w.current_load_kg || 0;
                 const pct = (currentLoad / totalCap) * 100;
@@ -175,7 +193,7 @@ export default function WarehouseView() {
               })
           }
           {!loading && (() => {
-            const { pagination } = paginateArray(warehouses, page, pageSize);
+            const { pagination } = paginateArray(sortedWarehouses, page, pageSize);
             return (
               <div className="glass-card overflow-hidden">
                 <PaginationBar
@@ -267,7 +285,7 @@ export default function WarehouseView() {
               <div className="flex items-center gap-3"><div className="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center"><Warehouse size={20} className="text-blue-600" /></div><div><h3 className="font-bold text-gray-800">{t("add_warehouse")}</h3></div></div>
               <button onClick={() => setShowModal(false)} className="btn-icon"><X size={18} /></button>
             </div>
-            <form id="warehouse-form" onSubmit={handleSubmit} className="modal-body space-y-4">
+            <form id="warehouse-form" onSubmit={handleSubmit} noValidate className="modal-body space-y-4">
               <div>
                 <label className="label">{t("warehouse_name")} *</label>
                 <input value={form.name} onChange={e => { setForm(f => ({ ...f, name: e.target.value })); setFieldErrors(prev => ({...prev, warehouse_name: null}))}} onBlur={() => validateField('warehouse', 'name', form.name)} className={`input-field ${fieldErrors.warehouse_name ? 'border-red-400 ring-1 ring-red-200' : ''}`} placeholder="Warehouse name" required />
@@ -301,7 +319,7 @@ export default function WarehouseView() {
               <div className="flex items-center gap-3"><div className="w-10 h-10 bg-green-100 rounded-xl flex items-center justify-center"><PackageSearch size={20} className="text-green-600" /></div><div><h3 className="font-bold text-gray-800">{t('add_inventory_to', 'Add Inventory to')} {selectedInventory.name}</h3></div></div>
               <button onClick={() => setShowInvModal(false)} className="btn-icon"><X size={18} /></button>
             </div>
-            <form id="inventory-form" onSubmit={handleAddInventory} className="modal-body space-y-4">
+            <form id="inventory-form" onSubmit={handleAddInventory} noValidate className="modal-body space-y-4">
               <div>
                 <label className="label">{t('grain_seed_type', 'Grain/Seed Type')} *</label>
                 <select value={invForm.grain_type} onChange={e => setInvForm(f => ({ ...f, grain_type: e.target.value }))} className="input-field" required>
@@ -343,7 +361,7 @@ export default function WarehouseView() {
               <div className="flex items-center gap-3"><div className="w-10 h-10 bg-purple-100 rounded-xl flex items-center justify-center"><PackageSearch size={20} className="text-purple-600" /></div><div><h3 className="font-bold text-gray-800">{t('add_time_slot', 'Add Time Slot')}</h3><p className="text-xs text-gray-500">{selectedInventory.name}</p></div></div>
               <button onClick={() => setShowSlotModal(false)} className="btn-icon"><X size={18} /></button>
             </div>
-            <form id="slot-form" onSubmit={handleCreateSlot} className="modal-body space-y-4">
+            <form id="slot-form" onSubmit={handleCreateSlot} noValidate className="modal-body space-y-4">
               <div>
                 <label className="label">{t('date', 'Date')} *</label>
                 <input type="date" value={slotForm.slot_date} onChange={e => { setSlotForm(f => ({ ...f, slot_date: e.target.value })); setFieldErrors(prev => ({...prev, slot_slot_date: null}))}} onBlur={() => validateField('slot', 'slot_date', slotForm.slot_date)} className={`input-field ${fieldErrors.slot_slot_date ? 'border-red-400 ring-1 ring-red-200' : ''}`} min={new Date().toISOString().split('T')[0]} required />

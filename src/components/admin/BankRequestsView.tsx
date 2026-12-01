@@ -7,14 +7,14 @@ import managerService from '@/services/managerService';
 import { useAuth } from '@/context/AuthContext';
 import { Search, Check, X, Landmark } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { TableSkeleton, PaginationBar } from '@/components/ui';
+import { TableSkeleton, PaginationBar, SortableTh } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function BankRequestsView() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'requested_at', 'desc');
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -25,8 +25,8 @@ export default function BankRequestsView() {
   const isSuperAdmin = user?.role === 'super_admin';
 
   const { data, isLoading: loading, isFetching, isError } = useQuery<any>({
-    queryKey: ['bank-change-requests', page, pageSize, statusFilter],
-    queryFn: () => managerService.getBankRequestsPaginated({ page, page_size: pageSize, status: statusFilter }),
+    queryKey: ['bank-change-requests', page, pageSize, statusFilter, search, sort, order],
+    queryFn: () => managerService.getBankRequestsPaginated({ page, page_size: pageSize, status: statusFilter, search, sort, order }),
     enabled: isSuperAdmin,
     placeholderData: keepPreviousData,
   });
@@ -117,7 +117,7 @@ export default function BankRequestsView() {
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); resetPage(); }}
             placeholder="Search by farmer, bank name, or IFSC..."
             className="input-field pl-10"
           />
@@ -127,7 +127,7 @@ export default function BankRequestsView() {
             <button
               key={s}
               className={`tab-btn capitalize ${statusFilter === s ? 'active' : ''}`}
-              onClick={() => setStatusFilter(s)}
+              onClick={() => { setStatusFilter(s); resetPage(); }}
             >
               {t(s, s)}
             </button>
@@ -141,11 +141,11 @@ export default function BankRequestsView() {
             <thead>
               <tr>
                 <th>Farmer</th>
-                <th>New Bank</th>
+                <SortableTh label="New Bank" column="bank_name" currentSort={sort} currentOrder={order} onSort={toggleSort} />
                 <th>Account Number</th>
                 <th>IFSC / UPI</th>
-                <th>Status</th>
-                <th>Requested On</th>
+                <SortableTh label="Status" column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label="Requested On" column="requested_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
                 <th>Actions</th>
               </tr>
             </thead>
@@ -237,7 +237,7 @@ export default function BankRequestsView() {
                 <X size={18} />
               </button>
             </div>
-            <form onSubmit={handleReviewSubmit}>
+            <form onSubmit={handleReviewSubmit} noValidate>
               <div className="modal-body space-y-4">
                 <div className="bg-gray-50 rounded-xl p-3 text-xs space-y-1">
                   <p>

@@ -38,6 +38,9 @@ export const managerService = {
         page: params.page || 1,
         page_size: params.page_size || 20,
         status: params.status && params.status !== 'all' ? params.status : undefined,
+        search: params.search || undefined,
+        sort: params.sort || undefined,
+        order: params.order || undefined,
       }),
       apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => [])
     ]);
@@ -115,6 +118,8 @@ export const managerService = {
         page_size: params.page_size || 20,
         status: params.status && params.status !== 'all' ? params.status : undefined,
         search: params.search || undefined,
+        sort: params.sort || undefined,
+        order: params.order || undefined,
       }),
       apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => []),
       apiClient.get(API_ENDPOINTS.CROPS.LIST_CREATE, { page_size: 100 }).catch(() => []),
@@ -181,6 +186,9 @@ export const managerService = {
         page: params.page || 1,
         page_size: params.page_size || 20,
         status: params.status && params.status !== 'all' ? params.status : undefined,
+        search: params.search || undefined,
+        sort: params.sort || undefined,
+        order: params.order || undefined,
       }),
       apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => [])
     ]);
@@ -314,6 +322,8 @@ export const managerService = {
         page_size: params.page_size || 20,
         status: params.status && params.status !== 'all' ? params.status : undefined,
         search: params.search || undefined,
+        sort: params.sort || undefined,
+        order: params.order || undefined,
       }),
       apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => []),
       apiClient.get(API_ENDPOINTS.WAREHOUSES.LIST_CREATE).catch(() => []),
@@ -437,6 +447,8 @@ export const managerService = {
         page_size: params.page_size || 20,
         status: params.status && params.status !== 'all' ? params.status : undefined,
         search: params.search || undefined,
+        sort: params.sort || undefined,
+        order: params.order || undefined,
       }),
       apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => []),
       apiClient.get(API_ENDPOINTS.BOOKINGS.LIST_CREATE, { page_size: 100 }).catch(() => [])

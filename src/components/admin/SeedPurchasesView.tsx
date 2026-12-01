@@ -9,7 +9,7 @@ import { Search, Download, X, CheckCircle, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { kgToQuintals } from '@/utils/units';
-import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function SeedPurchasesView() {
@@ -20,11 +20,11 @@ export default function SeedPurchasesView() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedPurchase, setSelectedPurchase] = useState<any>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
   const { data: purchasesResult, isLoading: loading, isFetching } = useQuery<any>({
-    queryKey: ['admin-seed-purchases', page, pageSize, statusFilter, search],
-    queryFn: () => adminService.getSeedPurchasesPaginated({ page, page_size: pageSize, status: statusFilter, search }),
+    queryKey: ['admin-seed-purchases', page, pageSize, statusFilter, search, sort, order],
+    queryFn: () => adminService.getSeedPurchasesPaginated({ page, page_size: pageSize, status: statusFilter, search, sort, order }),
     placeholderData: keepPreviousData,
   });
   const filtered = purchasesResult?.items || [];
@@ -142,14 +142,14 @@ export default function SeedPurchasesView() {
         <div className="hidden sm:block table-container">
           <table className="data-table">
             <thead><tr>
-              <th>{t('invoice') || 'Invoice'}</th>
+              <SortableTh label={t('invoice') || 'Invoice'} column="invoice_number" currentSort={sort} currentOrder={order} onSort={toggleSort} />
               <th>{t('farmer') || 'Farmer'}</th>
               <th>{t('seed') || 'Seed'}</th>
-              <th>{t('quantity') || 'Qty (Quintals)'}</th>
-              <th>{t('price_per_kg') || 'Price/kg'}</th>
-              <th>{t('total') || 'Total'}</th>
-              <th>{t('status') || 'Status'}</th>
-              <th>{t('date') || 'Date'}</th>
+              <SortableTh label={t('quantity') || 'Qty (Quintals)'} column="quantity_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <SortableTh label={t('price_per_kg') || 'Price/kg'} column="price_per_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <SortableTh label={t('total') || 'Total'} column="total_amount" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <SortableTh label={t('status') || 'Status'} column="payment_status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <SortableTh label={t('date') || 'Date'} column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
               <th>{t('actions') || 'Actions'}</th>
             </tr></thead>
             <tbody>

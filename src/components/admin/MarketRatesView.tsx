@@ -21,7 +21,7 @@ export default function MarketRatesView() {
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(9);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, setSortOrder } = usePagination(9, 'crop', 'asc');
   const [form, setForm] = useState({ id: null as string | null, crop_type: 'Rice', grade: 'A', price_per_kg: '' });
   const [bulkPrices, setBulkPrices] = useState({ A: '', B: '', C: '' });
 
@@ -69,6 +69,14 @@ export default function MarketRatesView() {
 
   const filtered = rates.filter((r: any) => r.crop_type?.toLowerCase().includes(search.toLowerCase()));
   const grouped = filtered.reduce((acc: Record<string, any[]>, r: any) => { (acc[r.crop_type] = acc[r.crop_type] || []).push(r); return acc; }, {});
+  const sortedGroups = Object.entries(grouped).sort(([cropA, ratesA], [cropB, ratesB]) => {
+    if (sort === 'price') {
+      const pa = Math.min(...(ratesA as any[]).map((r: any) => Number(r.price_per_kg) || 0));
+      const pb = Math.min(...(ratesB as any[]).map((r: any) => Number(r.price_per_kg) || 0));
+      return order === 'asc' ? pa - pb : pb - pa;
+    }
+    return order === 'asc' ? cropA.localeCompare(cropB) : cropB.localeCompare(cropA);
+  });
 
   return (
     <div className="animate-fade-in">
@@ -79,15 +87,31 @@ export default function MarketRatesView() {
         )}
       </div>
 
-      <div className="relative mb-6">
-        <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder={t("search_crop_type")} className="input-field pl-10" />
+      <div className="flex flex-col sm:flex-row gap-3 mb-6">
+        <div className="relative flex-1">
+          <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder={t("search_crop_type")} className="input-field pl-10" />
+        </div>
+        <select
+          aria-label="Sort market rates"
+          value={`${sort}:${order}`}
+          onChange={e => {
+            const [s, o] = e.target.value.split(':');
+            setSortOrder(s, o as 'asc' | 'desc');
+          }}
+          className="input-field w-full sm:w-44 py-2 text-xs flex-shrink-0"
+        >
+          <option value="crop:asc">Sort: Crop (A-Z)</option>
+          <option value="crop:desc">Sort: Crop (Z-A)</option>
+          <option value="price:asc">Sort: Price (Low-High)</option>
+          <option value="price:desc">Sort: Price (High-Low)</option>
+        </select>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
         {loading ? <GridSkeleton count={6} />
-          : Object.keys(grouped).length === 0 ? <p className="col-span-full text-center py-10 text-gray-400">{t("no_rates_configured")}</p>
-            : paginateArray(Object.entries(grouped), page, pageSize).items.map(([crop, cropRates]: [string, any]) => (
+          : sortedGroups.length === 0 ? <p className="col-span-full text-center py-10 text-gray-400">{t("no_rates_configured")}</p>
+            : paginateArray(sortedGroups, page, pageSize).items.map(([crop, cropRates]: [string, any]) => (
               <div key={crop} className="glass-card overflow-hidden">
                 <div className="p-4 bg-gradient-to-r from-primary-50 to-white border-b border-gray-100 flex items-center gap-3">
                   <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center text-lg">🌾</div>
@@ -116,7 +140,7 @@ export default function MarketRatesView() {
       </div>
 
       {!loading && (() => {
-        const { pagination } = paginateArray(Object.entries(grouped), page, pageSize);
+        const { pagination } = paginateArray(sortedGroups, page, pageSize);
         return (
           <div className="mt-6 glass-card overflow-hidden">
             <PaginationBar
@@ -142,7 +166,7 @@ export default function MarketRatesView() {
               </div>
               <button onClick={() => setShowModal(false)} className="btn-icon"><X size={18} /></button>
             </div>
-            <form id="market-rate-form" onSubmit={handleSubmit} className="modal-body space-y-4">
+            <form id="market-rate-form" onSubmit={handleSubmit} noValidate className="modal-body space-y-4">
               <div>
                 <label className="label">{t("crop_type")} *</label>
                 <select value={form.crop_type} onChange={e => setForm(f => ({ ...f, crop_type: e.target.value }))} className="input-field" disabled={!!form.id}>

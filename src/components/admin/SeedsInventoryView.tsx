@@ -9,8 +9,8 @@ import { useAuth } from '@/context/AuthContext';
 import { CACHE_TIMES } from '@/lib/queryConfig';
 import { Package, Plus, X, CheckCircle, Edit, Search, Trash2, ImagePlus } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
-import { usePagination, paginateArray } from '@/hooks/usePagination';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
+import { usePagination, paginateArray, sortArray } from '@/hooks/usePagination';
 
 export default function SeedsInventoryView() {
   const { t } = useTranslation();
@@ -19,7 +19,7 @@ export default function SeedsInventoryView() {
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'name', 'asc');
   const defaultForm = { id: null as string | null, name: '', variety: '', price_per_kg: '', stock_kg: '', description: '', image_url: '', warehouse_ids: [] as (string | number)[], is_active: 1 };
   const [form, setForm] = useState(defaultForm);
   const [initialForm, setInitialForm] = useState(defaultForm);
@@ -145,6 +145,7 @@ export default function SeedsInventoryView() {
 
   const canManageSeeds = user?.role === 'super_admin' || user?.role === 'admin';
   const filtered = seeds.filter((s: any) => s.name?.toLowerCase().includes(search.toLowerCase()) || (s.variety || '').toLowerCase().includes(search.toLowerCase()));
+  const sortedSeeds = sortArray(filtered, sort, order);
 
   return (
     <div className="animate-fade-in">
@@ -165,9 +166,9 @@ export default function SeedsInventoryView() {
         <div className="sm:hidden divide-y divide-gray-100">
           {loading
             ? <ListSkeleton rows={4} />
-            : filtered.length === 0
+            : sortedSeeds.length === 0
               ? <p className="text-center py-10 text-gray-400 text-sm">{t('no_seeds_found')}</p>
-              : paginateArray(filtered, page, pageSize).items.map((s: any) => (
+              : paginateArray(sortedSeeds, page, pageSize).items.map((s: any) => (
                 <div key={s.id} className="p-4 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -199,12 +200,19 @@ export default function SeedsInventoryView() {
         <div className="hidden sm:block table-container">
           <table className="data-table">
             <thead><tr>
-              <th>{t("seed_name")}</th><th>{t("variety")}</th><th>{t("price_per_kg")}</th><th>{t("stock_qtl", "Stock (Quintals)")}</th><th>{t("on_hold", "On Hold")}</th><th>{t("warehouse", "Warehouse")}</th><th>{t("status")}</th>{canManageSeeds && <th>{t("actions")}</th>}
+              <SortableTh label={t("seed_name")} column="name" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <th>{t("variety")}</th>
+              <SortableTh label={t("price_per_kg")} column="price_per_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <SortableTh label={t("stock_qtl", "Stock (Quintals)")} column="stock_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <SortableTh label={t("on_hold", "On Hold")} column="on_hold_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <th>{t("warehouse", "Warehouse")}</th>
+              <SortableTh label={t("status")} column="is_active" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              {canManageSeeds && <th>{t("actions")}</th>}
             </tr></thead>
             <tbody>
               {loading ? <tr><td colSpan={canManageSeeds ? 8 : 7} className="p-0"><TableSkeleton rows={5} /></td></tr>
-                : filtered.length === 0 ? <tr><td colSpan={canManageSeeds ? 8 : 7} className="text-center py-10 text-gray-400">{t("no_seeds_found")}</td></tr>
-                  : paginateArray(filtered, page, pageSize).items.map((s: any) => (
+                : sortedSeeds.length === 0 ? <tr><td colSpan={canManageSeeds ? 8 : 7} className="text-center py-10 text-gray-400">{t("no_seeds_found")}</td></tr>
+                  : paginateArray(sortedSeeds, page, pageSize).items.map((s: any) => (
                     <tr key={s.id}>
                       <td className="font-semibold text-gray-800">{s.name}</td>
                       <td>{s.variety || '-'}</td>
@@ -238,7 +246,7 @@ export default function SeedsInventoryView() {
           </table>
         </div>
         {(() => {
-          const { pagination } = paginateArray(filtered, page, pageSize);
+          const { pagination } = paginateArray(sortedSeeds, page, pageSize);
           return (
             <PaginationBar
               page={pagination.page}
@@ -262,7 +270,7 @@ export default function SeedsInventoryView() {
               </div>
               <button onClick={() => setShowModal(false)} className="btn-icon"><X size={18} /></button>
             </div>
-            <form id="seed-form" onSubmit={handleSubmit} className="modal-body space-y-4">
+            <form id="seed-form" onSubmit={handleSubmit} noValidate className="modal-body space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="label">{t("seed_name")} *</label>

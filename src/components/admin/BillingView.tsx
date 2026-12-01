@@ -7,7 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { FileText, Search, Printer, CheckCircle, IndianRupee } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
-import { PaginationBar, TableSkeleton } from '@/components/ui';
+import { PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 function escapeHtml(val: unknown): string {
@@ -26,11 +26,11 @@ export default function BillingView() {
   const [search, setSearch] = useState('');
   const [refFilter, setRefFilter] = useState('all');
   const [payingId, setPayingId] = useState<string | null>(null);
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
   const { data: txResult, isLoading: txLoading, isFetching } = useQuery<any>({
-    queryKey: ['admin-billing-tx', page, pageSize, refFilter],
-    queryFn: () => ledgerService.getTransactionsPaginated({ page, page_size: pageSize, reference_type: refFilter }),
+    queryKey: ['admin-billing-tx', page, pageSize, refFilter, search, sort, order],
+    queryFn: () => ledgerService.getTransactionsPaginated({ page, page_size: pageSize, reference_type: refFilter, search, sort, order }),
     placeholderData: keepPreviousData,
   });
   const transactions = useMemo<any[]>(() => txResult?.items || [], [txResult]);
@@ -150,10 +150,14 @@ export default function BillingView() {
   const filteredTx = transactions.filter((t: any) => {
     const matchType = refFilter === 'all' || t.reference_type === refFilter;
     const name = t.farmer_name || t.description || '';
+    const q = search.toLowerCase();
     const matchSearch =
       !search ||
-      name.toLowerCase().includes(search.toLowerCase()) ||
-      t.invoice_number?.toLowerCase().includes(search.toLowerCase());
+      name.toLowerCase().includes(q) ||
+      t.phone?.includes(search) ||
+      t.description?.toLowerCase().includes(q) ||
+      t.transaction_id?.toLowerCase().includes(q) ||
+      t.invoice_number?.toLowerCase().includes(q);
     return matchType && matchSearch;
   });
 
@@ -212,7 +216,7 @@ export default function BillingView() {
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               value={search}
-              onChange={e => setSearch(e.target.value)}
+              onChange={e => { setSearch(e.target.value); resetPage(); }}
               placeholder="Search by farmer or invoice..."
               className="input-field pl-8 py-1.5 text-xs"
             />
@@ -223,11 +227,11 @@ export default function BillingView() {
           <table className="data-table text-xs">
             <thead>
               <tr>
-                <th>Invoice #</th>
+                <SortableTh label="Invoice #" column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
                 <th>Farmer</th>
-                <th>Type</th>
-                <th>Amount</th>
-                <th>Status</th>
+                <SortableTh label="Type" column="reference_type" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label="Amount" column="amount" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label="Status" column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
                 <th>Actions</th>
               </tr>
             </thead>

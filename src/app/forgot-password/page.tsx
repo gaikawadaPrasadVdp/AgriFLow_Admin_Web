@@ -75,7 +75,7 @@ export default function ForgotPasswordPage() {
 
         <div className="glass-card p-8 space-y-5">
           {step === 'phone' && (
-            <form onSubmit={handleSendOtp} className="space-y-4">
+            <form onSubmit={handleSendOtp} noValidate className="space-y-4">
               <h2 className="font-semibold text-gray-800 flex items-center gap-2">
                 <Phone size={18} className="text-primary-600" />
                 Enter Registered Mobile Number
@@ -105,7 +105,7 @@ export default function ForgotPasswordPage() {
           )}
 
           {step === 'otp' && (
-            <form onSubmit={handleResetPassword} className="space-y-4">
+            <form onSubmit={handleResetPassword} noValidate className="space-y-4">
               <h2 className="font-semibold text-gray-800 flex items-center gap-2">
                 <KeyRound size={18} className="text-primary-600" />
                 Verify OTP &amp; Set New Password

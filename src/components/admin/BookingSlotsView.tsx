@@ -8,7 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { Search, X, Eye, Check, Truck, ClipboardCheck, CheckCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { kgToQuintals, quintalsToKg } from '@/utils/units';
-import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 const STATUS_META: Record<string, { key: string; badge: string }> = {
@@ -39,7 +39,7 @@ export default function BookingSlotsView() {
 
   const [search, setSearch]               = useState('');
   const [filter, setFilter]               = useState('all');
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
   const [selectedSlot, setSelectedSlot]   = useState<any>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [inspectTarget, setInspectTarget] = useState<any>(null);
@@ -121,8 +121,8 @@ export default function BookingSlotsView() {
   };
 
   const { data: slotsResult, isLoading: loading, isFetching } = useQuery<any>({
-    queryKey: ['admin-booking-slots', page, pageSize, filter, search],
-    queryFn: () => managerService.getBookingSlotsPaginated({ page, page_size: pageSize, status: filter, search }),
+    queryKey: ['admin-booking-slots', page, pageSize, filter, search, sort, order],
+    queryFn: () => managerService.getBookingSlotsPaginated({ page, page_size: pageSize, status: filter, search, sort, order }),
     placeholderData: keepPreviousData,
   });
   const filtered = slotsResult?.items || [];
@@ -227,8 +227,12 @@ export default function BookingSlotsView() {
         <div className="hidden sm:block table-container">
           <table className="data-table">
             <thead><tr>
-              <th>{t('date')}</th><th>{t('farmer')}</th><th>{t('grain_qty')}</th>
-              <th>Time Slot</th><th>{t('warehouse')}</th><th>{t('status')}</th><th>{t('actions')}</th>
+              <SortableTh label={t('date')} column="booking_date" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <th>{t('farmer')}</th>
+              <SortableTh label={t('grain_qty')} column="grain_type" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <th>Time Slot</th><th>{t('warehouse')}</th>
+              <SortableTh label={t('status')} column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <th>{t('actions')}</th>
             </tr></thead>
             <tbody>
               {loading
@@ -376,7 +380,7 @@ export default function BookingSlotsView() {
               </div>
               <button onClick={() => setInspectTarget(null)} className="btn-icon"><X size={18} /></button>
             </div>
-            <form onSubmit={handleInspectSubmit} className="modal-body space-y-4">
+            <form onSubmit={handleInspectSubmit} noValidate className="modal-body space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="label">{t('good_quality_qty', 'Good Quality (Qtl)')}</label>

@@ -5,18 +5,18 @@ import { useState } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
 import { Search, MapPin, Eye, X, Phone, Mail, Calendar, Landmark, Shield } from 'lucide-react';
-import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function AllFarmersView() {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [selectedFarmer, setSelectedFarmer] = useState<any>(null);
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
   const { data: farmersResult, isLoading: loading, isFetching, isError } = useQuery<any>({
-    queryKey: ['superadmin-all-farmers', page, pageSize, search],
-    queryFn: () => adminService.getFarmersPaginated({ page, page_size: pageSize, search }),
+    queryKey: ['superadmin-all-farmers', page, pageSize, search, sort, order],
+    queryFn: () => adminService.getFarmersPaginated({ page, page_size: pageSize, search, sort, order }),
     placeholderData: keepPreviousData,
   });
   const farmers = farmersResult?.items || [];
@@ -103,11 +103,11 @@ export default function AllFarmersView() {
           <table className="w-full text-left border-collapse table-fixed">
             <thead>
               <tr className="bg-gray-50">
-                <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider w-[22%]">{t('farmer_details')}</th>
-                <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider w-[22%]">{t('contact')}</th>
+                <SortableTh label={t('farmer_details')} column="name" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider w-[22%]" />
+                <SortableTh label={t('contact')} column="phone" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider w-[22%]" />
                 <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider w-[22%]">{t('location_land')}</th>
-                <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider w-[12%]">{t('status')}</th>
-                <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider w-[12%]">{t('joined_date')}</th>
+                <SortableTh label={t('status')} column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider w-[12%]" />
+                <SortableTh label={t('joined_date')} column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider w-[12%]" />
                 <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider text-right w-[10%]">{t('view')}</th>
               </tr>
             </thead>

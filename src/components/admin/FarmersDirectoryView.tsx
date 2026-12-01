@@ -10,7 +10,7 @@ import { Search, Eye, Check, X, UserPlus, Trash2, Edit2, FileText, Upload, Exter
 import toast from 'react-hot-toast';
 import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
-import { ListSkeleton, PaginationBar, Skeleton, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, PaginationBar, Skeleton, SortableTh, TableSkeleton } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function FarmersDirectoryView() {
@@ -20,7 +20,7 @@ export default function FarmersDirectoryView() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<any>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -151,8 +151,8 @@ export default function FarmersDirectoryView() {
   };
 
   const { data: farmersResult, isLoading: loading, isFetching } = useQuery<any>({
-    queryKey: ['admin-farmers', page, pageSize, statusFilter, search],
-    queryFn: () => adminService.getFarmersPaginated({ page, page_size: pageSize, status: statusFilter, search }),
+    queryKey: ['admin-farmers', page, pageSize, statusFilter, search, sort, order],
+    queryFn: () => adminService.getFarmersPaginated({ page, page_size: pageSize, status: statusFilter, search, sort, order }),
     placeholderData: keepPreviousData,
   });
   const farmers = farmersResult?.items || [];
@@ -290,7 +290,12 @@ export default function FarmersDirectoryView() {
           <div className="hidden sm:block table-container">
             <table className="data-table">
               <thead><tr>
-                <th>{t("farmer")}</th><th>{t("phone")}</th><th>{t("address")}</th><th>{t("acres")}</th><th>{t("status")}</th><th>{t("registered")}</th><th>{t("actions")}</th>
+                <SortableTh label={t("farmer")} column="name" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label={t("phone")} column="phone" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <th>{t("address")}</th><th>{t("acres")}</th>
+                <SortableTh label={t("status")} column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label={t("registered")} column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <th>{t("actions")}</th>
               </tr></thead>
               <tbody>
                 {loading ? <tr><td colSpan={7} className="p-0"><TableSkeleton rows={5} /></td></tr>
@@ -473,7 +478,7 @@ export default function FarmersDirectoryView() {
                           )}
 
                           {isSuperAdmin && (
-                            <form onSubmit={handleUploadDoc} className="bg-gray-50 p-2.5 rounded-xl space-y-2">
+                            <form onSubmit={handleUploadDoc} noValidate className="bg-gray-50 p-2.5 rounded-xl space-y-2">
                               <div className="flex gap-2">
                                 <select
                                   value={docType}
@@ -613,7 +618,7 @@ export default function FarmersDirectoryView() {
               <h3 className="modal-title">Edit Farmer Profile</h3>
               <button onClick={() => setEditTarget(null)} className="btn-icon"><X size={18} /></button>
             </div>
-            <form onSubmit={handleEditFarmer}>
+            <form onSubmit={handleEditFarmer} noValidate>
               <div className="modal-body space-y-4">
                 <div>
                   <label className="label">Full Name *</label>

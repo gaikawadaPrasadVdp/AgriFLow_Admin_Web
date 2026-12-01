@@ -7,7 +7,7 @@ import ledgerService from '@/services/ledgerService';
 import { useAuth } from '@/context/AuthContext';
 import { Search, IndianRupee, CheckCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { ListSkeleton, PaginationBar, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function CreditsAdminView() {
@@ -17,11 +17,11 @@ export default function CreditsAdminView() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [payingId, setPayingId] = useState<string | null>(null);
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
   const { data: txResult, isLoading, isFetching } = useQuery<any>({
-    queryKey: ['admin-transactions', page, pageSize, filter],
-    queryFn: () => ledgerService.getTransactionsPaginated({ page, page_size: pageSize, direction: filter }),
+    queryKey: ['admin-transactions', page, pageSize, filter, search, sort, order],
+    queryFn: () => ledgerService.getTransactionsPaginated({ page, page_size: pageSize, direction: filter, search, sort, order }),
     placeholderData: keepPreviousData,
   });
   const transactions = txResult?.items || [];
@@ -69,7 +69,7 @@ export default function CreditsAdminView() {
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={e => { setSearch(e.target.value); resetPage(); }}
             placeholder="Search by farmer, phone, invoice, or reason..."
             className="input-field pl-10"
           />
@@ -140,11 +140,11 @@ export default function CreditsAdminView() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Date</th>
+                <SortableTh label="Date" column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
                 <th>Farmer</th>
-                <th>Amount</th>
-                <th>Type</th>
-                <th>Status</th>
+                <SortableTh label="Amount" column="amount" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label="Type" column="direction" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label="Status" column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
                 <th>Reason / Description</th>
                 <th></th>
               </tr>

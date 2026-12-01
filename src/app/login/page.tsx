@@ -87,7 +87,8 @@ export default function LoginPage() {
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (newPwd !== confirmPwd) return toast.error(t('passwords_do_not_match'));
-    if (newPwd.length < 8) return toast.error('Password must be at least 8 characters');
+    const pwdErr = validators.password(newPwd);
+    if (pwdErr) return toast.error(pwdErr);
     setLoading(true);
     try {
       await authService.changePassword(tempPhone, oldPwd, newPwd);
@@ -117,7 +118,7 @@ export default function LoginPage() {
               <p className="text-gray-500 text-xs">You must set a new password before continuing</p>
             </div>
           </div>
-          <form onSubmit={handleChangePassword} className="space-y-4">
+          <form onSubmit={handleChangePassword} noValidate className="space-y-4">
             <div>
               <label className="label">New Password</label>
               <input type="password" value={newPwd} onChange={e => setNewPwd(e.target.value)}
@@ -200,7 +201,7 @@ export default function LoginPage() {
               <p className="text-gray-500 mt-2">Sign in to access your administrative dashboard</p>
             </div>
 
-            <form onSubmit={handleLogin} className="space-y-5">
+            <form onSubmit={handleLogin} noValidate className="space-y-5">
               <div>
                 <label className="label block text-sm font-medium text-gray-700 mb-1">Mobile Number</label>
                 <div className="relative">

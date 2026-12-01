@@ -39,6 +39,9 @@ export const ledgerService = {
         direction: params.direction && params.direction !== 'all' ? params.direction : undefined,
         reference_type: params.reference_type && params.reference_type !== 'all' ? params.reference_type : undefined,
         status: params.status && params.status !== 'all' ? params.status : undefined,
+        search: params.search || undefined,
+        sort: params.sort || undefined,
+        order: params.order || undefined,
       }),
       apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => [])
     ]);
