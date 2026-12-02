@@ -36,11 +36,11 @@ export const adminService = {
 
   async getDashboard() {
     const [dashRes, revenueSeries, whRes, txRes, farmersRes] = await Promise.all([
-      apiClient.get(API_ENDPOINTS.ADMIN.DASHBOARD).catch(() => ({})),
-      this.getMonthlyRevenueSeries().catch(() => []),
-      apiClient.get(API_ENDPOINTS.WAREHOUSES.LIST_CREATE).catch(() => []),
-      apiClient.get(API_ENDPOINTS.TRANSACTIONS.LIST, { page: 1, page_size: 5 }).catch(() => []),
-      apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => [])
+      apiClient.get(API_ENDPOINTS.ADMIN.DASHBOARD),
+      this.getMonthlyRevenueSeries(),
+      apiClient.get(API_ENDPOINTS.WAREHOUSES.LIST_CREATE),
+      apiClient.get(API_ENDPOINTS.TRANSACTIONS.LIST, { page: 1, page_size: 5 }),
+      apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 })
     ]);
     const data = dashRes?.data || dashRes || {};
     const rawWh = Array.isArray(whRes) ? whRes : (whRes?.data || []);

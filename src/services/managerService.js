@@ -524,7 +524,7 @@ export const managerService = {
       await apiClient.patch(API_ENDPOINTS.BOOKINGS.STATUS(procData.slot_id), {
         status: 'completed',
         notes: procData.remarks || `Procured (${procData.quality || 'Good'}, grade ${grade})`
-      }).catch(() => null);
+      });
     }
 
     return sale;
