@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
@@ -8,7 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { Wheat, Search, ClipboardCheck, X, ShieldCheck, Eye, Info, CheckCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
-import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, Modal, PaginationBar, SortableTh, TableSkeleton, Tooltip } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function GrainProcurementView() {
@@ -23,6 +23,15 @@ export default function GrainProcurementView() {
   const [saving, setSaving] = useState(false);
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
+  useEffect(() => {
+    if (!procureBooking) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) setProcureBooking(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [procureBooking, saving]);
+
   const [form, setForm] = useState({
     received_quantity: '',
     moisture_pct: '',
@@ -31,7 +40,7 @@ export default function GrainProcurementView() {
     procurement_status: 'Received'
   });
 
-  const { data: bookingsResult, isLoading: loading, isFetching } = useQuery<any>({
+  const { data: bookingsResult, isLoading: loading, isFetching, isError, refetch } = useQuery<any>({
     queryKey: ['admin-booking-slots-confirmed', page, pageSize, search, sort, order],
     queryFn: () => managerService.getBookingSlotsPaginated({ page, page_size: pageSize, status: 'confirmed', search, sort, order }),
     placeholderData: keepPreviousData,
@@ -74,24 +83,33 @@ export default function GrainProcurementView() {
 
     setSaving(true);
     try {
+      const receivedKg = quintalsToKg(form.received_quantity);
+      const rawBookedKg = procureBooking.quantity_kg ? parseFloat(procureBooking.quantity_kg) : receivedKg;
+      const effectiveRawKg = Math.max(rawBookedKg, receivedKg);
+      const computedWastageKg = form.procurement_status === 'Partial Receipt'
+        ? Math.max(0, Number((effectiveRawKg - receivedKg).toFixed(2)))
+        : 0;
       await managerService.procureGrainBooking({
         slot_id: procureBooking.id,
+        warehouse_id: procureBooking.warehouse_id,
         farmer_id: procureBooking.farmer_id || procureBooking.user_id,
         grain_type: procureBooking.grain_type || 'Cotton (Kapus)',
-        received_qty_kg: quintalsToKg(form.received_quantity),
-        raw_material_kg: procureBooking.quantity_kg ? parseFloat(procureBooking.quantity_kg) : quintalsToKg(form.received_quantity),
-        good_material_kg: quintalsToKg(form.received_quantity),
-        wastage_kg: 0,
+        received_qty_kg: receivedKg,
+        raw_material_kg: form.procurement_status === 'Partial Receipt' ? effectiveRawKg : receivedKg,
+        good_material_kg: receivedKg,
+        wastage_kg: computedWastageKg,
         moisture_pct: form.moisture_pct ? parseFloat(form.moisture_pct) : null,
         remarks: form.remarks,
         quality: form.quality,
         procurement_status: form.procurement_status
       }, user?.id, user?.name);
 
-      toast.success('Procurement completed successfully!');
+      toast.success(form.procurement_status === 'Rejected' ? 'Booking rejected and cancelled' : 'Procurement completed successfully!');
       setProcureBooking(null);
+      queryClient.invalidateQueries({ queryKey: ['admin-booking-slots-confirmed'] });
       queryClient.invalidateQueries({ queryKey: ['admin-booking-slots'] });
       queryClient.invalidateQueries({ queryKey: ['admin-grain-sales'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-warehouses'] });
       queryClient.invalidateQueries({ queryKey: ['admin-transactions'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
     } catch (err: any) {
@@ -100,6 +118,15 @@ export default function GrainProcurementView() {
       setSaving(false);
     }
   };
+
+  if (isError) {
+    return (
+      <div className="glass-card p-8 text-center text-red-600 space-y-3">
+        <p className="font-semibold">Failed to load grain procurement queue. Please try again.</p>
+        <button type="button" onClick={() => refetch()} className="btn-primary text-sm">Retry</button>
+      </div>
+    );
+  }
 
   return (
     <div className="animate-fade-in">
@@ -115,7 +142,7 @@ export default function GrainProcurementView() {
         <div className="glass-card p-5 flex items-center justify-between border-l-4 border-l-primary-500">
           <div>
             <h3 className="text-xs font-semibold text-gray-500 uppercase">Awaiting Delivery</h3>
-            <p className="text-2xl font-bold text-gray-800 mt-1">{approvedBookings.length}</p>
+            <p className="text-2xl font-bold text-gray-800 mt-1">{pagination.total}</p>
           </div>
           <Wheat size={24} className="text-primary-500" />
         </div>
@@ -152,7 +179,7 @@ export default function GrainProcurementView() {
         </div>
         <select
           value={grainFilter}
-          onChange={e => setGrainFilter(e.target.value)}
+          onChange={e => { setGrainFilter(e.target.value); resetPage(); }}
           className="input-field w-full sm:w-48"
         >
           <option value="all">All Crops</option>
@@ -170,9 +197,14 @@ export default function GrainProcurementView() {
             <div className="hidden sm:block"><TableSkeleton rows={5} /></div>
           </>
         ) : filtered.length === 0 ? (
-          <p className="text-center py-12 text-gray-400 text-sm">
-            No approved bookings awaiting procurement match the criteria.
-          </p>
+          <div className="text-center py-12 text-gray-400 text-sm space-y-2">
+            <p>No approved bookings awaiting procurement match the criteria.</p>
+            {(search || grainFilter !== 'all') && (
+              <button type="button" onClick={() => { setSearch(''); setGrainFilter('all'); resetPage(); }} className="text-xs font-semibold text-primary-600 hover:underline">
+                Clear filters
+              </button>
+            )}
+          </div>
         ) : (
           <>
             {/* Mobile View */}
@@ -246,13 +278,16 @@ export default function GrainProcurementView() {
                       </td>
                       <td>
                         <div className="flex gap-1.5">
-                          <button
-                            onClick={() => setSelectedBooking(b)}
-                            className="p-1.5 rounded-lg bg-gray-100 text-gray-500 hover:text-primary-600 hover:bg-primary-50 transition-all"
-                            title="View Details"
-                          >
-                            <Eye size={14} />
-                          </button>
+                          <Tooltip content="View booking details" position="top">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedBooking(b)}
+                              aria-label={`View details for booking ${b.id}`}
+                              className="p-1.5 rounded-lg bg-gray-100 text-gray-500 hover:text-primary-600 hover:bg-primary-50 transition-all"
+                            >
+                              <Eye size={14} />
+                            </button>
+                          </Tooltip>
                           <button
                             onClick={() => handleOpenProcure(b)}
                             className="btn-primary px-3 py-1.5 text-xs flex items-center gap-1"
@@ -280,40 +315,34 @@ export default function GrainProcurementView() {
       </div>
 
       {/* Booking Details Modal */}
-      {selectedBooking && (
-        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => setSelectedBooking(null)}>
-          <div className="modal-content max-w-md w-full mx-3" onClick={e => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="font-bold text-gray-800 text-lg">Booking Details</h3>
-              <button onClick={() => setSelectedBooking(null)} className="btn-icon"><X size={18} /></button>
+      <Modal isOpen={!!selectedBooking} onClose={() => setSelectedBooking(null)} title="Booking Details" maxWidth="md">
+        {selectedBooking && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div><span className="text-xs text-gray-400 block uppercase">Booking ID</span><span className="font-medium">#{selectedBooking.id}</span></div>
+              <div><span className="text-xs text-gray-400 block uppercase">Status</span><span className="badge badge-green">Approved</span></div>
+              <div><span className="text-xs text-gray-400 block uppercase">Farmer</span><span className="font-semibold">{selectedBooking.farmer_name}</span></div>
+              <div><span className="text-xs text-gray-400 block uppercase">Mobile</span><span>{selectedBooking.phone}</span></div>
+              <div><span className="text-xs text-gray-400 block uppercase">Crop</span><span className="font-semibold text-primary-700">{selectedBooking.grain_type}</span></div>
+              <div><span className="text-xs text-gray-400 block uppercase">Requested Weight</span><span className="font-bold">{(selectedBooking.quantity_kg / 100).toFixed(1)} Qtl</span></div>
+              <div><span className="text-xs text-gray-400 block uppercase">Warehouse</span><span>{selectedBooking.warehouse_name}</span></div>
+              <div><span className="text-xs text-gray-400 block uppercase">Pickup Date</span><span>{selectedBooking.booking_date}</span></div>
+              {selectedBooking.start_time && (
+                <div className="col-span-2"><span className="text-xs text-gray-400 block uppercase">Approved Time Slot</span><span className="font-medium text-primary-600">{selectedBooking.start_time} - {selectedBooking.end_time}</span></div>
+              )}
+              <div className="col-span-2"><span className="text-xs text-gray-400 block uppercase">Delivery Address</span><p className="text-xs text-gray-600 bg-gray-50 p-2 rounded-lg border border-gray-100">{selectedBooking.delivery_address || 'TBD'}</p></div>
             </div>
-            <div className="modal-body space-y-3">
-              <div className="grid grid-cols-2 gap-3 text-sm">
-                <div><span className="text-xs text-gray-400 block uppercase">Booking ID</span><span className="font-medium">#{selectedBooking.id}</span></div>
-                <div><span className="text-xs text-gray-400 block uppercase">Status</span><span className="badge badge-green">Approved</span></div>
-                <div><span className="text-xs text-gray-400 block uppercase">Farmer</span><span className="font-semibold">{selectedBooking.farmer_name}</span></div>
-                <div><span className="text-xs text-gray-400 block uppercase">Mobile</span><span>{selectedBooking.phone}</span></div>
-                <div><span className="text-xs text-gray-400 block uppercase">Crop</span><span className="font-semibold text-primary-700">{selectedBooking.grain_type}</span></div>
-                <div><span className="text-xs text-gray-400 block uppercase">Requested Weight</span><span className="font-bold">{(selectedBooking.quantity_kg / 100).toFixed(1)} Qtl</span></div>
-                <div><span className="text-xs text-gray-400 block uppercase">Warehouse</span><span>{selectedBooking.warehouse_name}</span></div>
-                <div><span className="text-xs text-gray-400 block uppercase">Pickup Date</span><span>{selectedBooking.booking_date}</span></div>
-                {selectedBooking.start_time && (
-                  <div className="col-span-2"><span className="text-xs text-gray-400 block uppercase">Approved Time Slot</span><span className="font-medium text-primary-600">{selectedBooking.start_time} - {selectedBooking.end_time}</span></div>
-                )}
-                <div className="col-span-2"><span className="text-xs text-gray-400 block uppercase">Delivery Address</span><p className="text-xs text-gray-600 bg-gray-50 p-2 rounded-lg border border-gray-100">{selectedBooking.delivery_address || 'TBD'}</p></div>
-              </div>
-            </div>
-            <div className="modal-footer">
-              <button onClick={() => setSelectedBooking(null)} className="btn-ghost">Close</button>
+            <div className="flex justify-end pt-2 border-t border-gray-100">
+              <button type="button" onClick={() => setSelectedBooking(null)} className="btn-ghost">Close</button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {/* Grain Procurement Receipt Form Modal */}
       {procureBooking && (
         <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => !saving && setProcureBooking(null)}>
-          <div className="modal-content max-w-md w-full mx-3" onClick={e => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" className="modal-content max-w-md w-full mx-3" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center text-xl">🌾</div>
@@ -322,7 +351,7 @@ export default function GrainProcurementView() {
                   <p className="text-xs text-gray-500">{procureBooking.farmer_name} · Booking #{procureBooking.id}</p>
                 </div>
               </div>
-              {!saving && <button onClick={() => setProcureBooking(null)} className="btn-icon"><X size={18} /></button>}
+              {!saving && <button type="button" onClick={() => setProcureBooking(null)} aria-label="Close grain receipt modal" className="btn-icon"><X size={18} /></button>}
             </div>
 
             <form onSubmit={handleProcureSubmit} noValidate className="modal-body space-y-4">

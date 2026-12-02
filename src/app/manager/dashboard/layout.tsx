@@ -13,6 +13,8 @@ import {
 import NotificationCenter from '@/components/shared/NotificationCenter';
 import LiveMarketRatesWidget from '@/components/shared/LiveMarketRatesWidget';
 import LoadingSpinner from '@/components/shared/LoadingSpinner';
+import BreadcrumbBar from '@/components/shared/BreadcrumbBar';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { BRAND_NAME } from '@/utils/brandLogo';
 
 const LANGUAGES = [
@@ -39,6 +41,20 @@ export default function ManagerDashboardLayout({
     return true;
   });
   const [showLang, setShowLang] = useState(false);
+  const touchStartX = React.useRef<number | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowLang(false);
+        if (typeof window !== 'undefined' && window.innerWidth < 768) {
+          setSidebarOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     if (!loading) {
@@ -51,24 +67,40 @@ export default function ManagerDashboardLayout({
   }, [user, loading, router]);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && window.innerWidth >= 768) {
       localStorage.setItem('admin_sidebar', String(sidebarOpen));
     }
   }, [sidebarOpen]);
 
-  // Auto-close sidebar on mobile when navigating to a new page
+  // Auto-close sidebar on mobile when navigating, and sync open state across viewport resize
   useEffect(() => {
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
       setSidebarOpen(false);
     }
   }, [pathname]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let wasMobile = window.innerWidth < 768;
+    const onResize = () => {
+      const isMobile = window.innerWidth < 768;
+      if (wasMobile && !isMobile) {
+        setSidebarOpen(localStorage.getItem('admin_sidebar') !== 'false');
+      } else if (!wasMobile && isMobile) {
+        setSidebarOpen(false);
+      }
+      wasMobile = isMobile;
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   const basePath = '/manager/dashboard';
 
   const navItems = [
     { to: `${basePath}`, icon: <LayoutDashboard size={18} />, label: t('dashboard'), end: true, roles: ['manager', 'admin', 'super_admin'] },
     { to: `${basePath}/farmers`, icon: <Users size={18} />, label: t('farmers'), roles: ['manager', 'admin', 'super_admin'] },
-    { to: `${basePath}/bank-requests`, icon: <Landmark size={18} />, label: t('bank_requests', 'Bank Requests'), roles: ['admin', 'super_admin'] },
+    { to: `${basePath}/bank-requests`, icon: <Landmark size={18} />, label: t('bank_requests', 'Bank Requests'), roles: ['super_admin'] },
     { to: `${basePath}/crops`, icon: <Sprout size={18} />, label: t('crops_cycles', 'Crops & Cycles'), roles: ['manager', 'admin', 'super_admin'] },
     { to: `${basePath}/seeds`, icon: <Package size={18} />, label: t('seeds_inventory'), roles: ['manager', 'admin', 'super_admin'] },
     { to: `${basePath}/seed-purchases`, icon: <ShoppingBag size={18} />, label: t('seed_purchases') || 'Seed Purchases', roles: ['manager', 'admin', 'super_admin'] },
@@ -84,7 +116,7 @@ export default function ManagerDashboardLayout({
     { to: `${basePath}/event-logs`, icon: <FileText size={18} />, label: t('event_logs'), roles: ['super_admin'] },
     { to: `${basePath}/cache`, icon: <Database size={18} />, label: t('cache_management', 'Cache Management'), roles: ['super_admin'] },
     { to: `${basePath}/profile`, icon: <User size={18} />, label: t('profile_settings'), roles: ['manager', 'admin', 'super_admin'] },
-    { to: `/admin/dashboard`, icon: <Shield size={18} />, label: t('super_admin_portal'), roles: ['admin', 'super_admin'] },
+    { to: `/admin/dashboard`, icon: <Shield size={18} />, label: t('super_admin_portal'), roles: ['super_admin'] },
   ];
 
   const visibleNavItems = navItems.filter(item => user && item.roles.includes(user.role));
@@ -123,9 +155,21 @@ export default function ManagerDashboardLayout({
       )}
 
       {/* Sidebar */}
-      <aside className={`
+      <aside
+        aria-label="Manager sidebar navigation"
+        onTouchStart={(e) => { touchStartX.current = e.touches[0]?.clientX ?? null; }}
+        onTouchEnd={(e) => {
+          if (touchStartX.current !== null && e.changedTouches[0]) {
+            const dx = e.changedTouches[0].clientX - touchStartX.current;
+            if (dx < -60 && typeof window !== 'undefined' && window.innerWidth < 768) {
+              setSidebarOpen(false);
+            }
+          }
+          touchStartX.current = null;
+        }}
+        className={`
         flex flex-col fixed md:relative z-50 md:z-auto h-full flex-shrink-0 overflow-hidden transition-all duration-300
-        ${sidebarOpen ? 'w-64' : 'w-0'}
+        ${sidebarOpen ? 'w-64 translate-x-0' : 'w-0 -translate-x-full md:translate-x-0'}
       `}>
         <div className="w-64 h-full bg-gradient-to-b from-primary-800 to-primary-950 flex flex-col shadow-xl overflow-y-auto">
           <div className="p-5 border-b border-white/10">
@@ -179,9 +223,17 @@ export default function ManagerDashboardLayout({
 
       <div className="flex-1 flex flex-col overflow-hidden min-w-0 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
         <header className="bg-white border-b border-gray-200 px-4 sm:px-6 py-3 flex items-center gap-3 shadow-sm z-30 flex-shrink-0">
-          <button onClick={() => setSidebarOpen(v => !v)} className="btn-icon flex-shrink-0 flex">
-            {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
+          <Tooltip content={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'} position="bottom">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(v => !v)}
+              aria-label={sidebarOpen ? 'Collapse sidebar navigation' : 'Expand sidebar navigation'}
+              aria-expanded={sidebarOpen}
+              className="btn-icon flex-shrink-0 flex"
+            >
+              {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+          </Tooltip>
           
           {/* Mobile Logo */}
           <div className="md:hidden flex items-center gap-2 flex-1 min-w-0">
@@ -191,19 +243,27 @@ export default function ManagerDashboardLayout({
             <h2 className="text-gray-900 font-bold text-base truncate">{BRAND_NAME}</h2>
           </div>
 
-          <div className="flex-1 min-w-0 hidden sm:flex items-center gap-2">
-            <span className="text-gray-600 text-sm font-medium truncate">Manager Dashboard</span>
+          <div className="flex-1 min-w-0 hidden sm:flex items-center gap-2.5">
+            <BreadcrumbBar pathname={pathname} roleLabel="Manager" rootHref="/manager/dashboard" />
             {(user as any)?.assigned_region && (
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
                 Region: {(user as any).assigned_region}
               </span>
             )}
           </div>
           <div className="flex items-center gap-2 ml-auto flex-shrink-0">
             <div className="relative">
-              <button onClick={() => setShowLang(v => !v)} className="btn-icon flex items-center gap-1">
-                <Globe size={18} />
-              </button>
+              <Tooltip content="Switch language" position="bottom">
+                <button
+                  type="button"
+                  onClick={() => setShowLang(v => !v)}
+                  aria-label="Change language"
+                  aria-expanded={showLang}
+                  className="btn-icon flex items-center gap-1"
+                >
+                  <Globe size={18} />
+                </button>
+              </Tooltip>
               {showLang && (
                 <div className="absolute right-0 top-10 bg-white rounded-xl shadow-lg border border-gray-100 py-2 w-40 z-50">
                   {LANGUAGES.map(l => (
@@ -226,7 +286,7 @@ export default function ManagerDashboardLayout({
             </div>
           </div>
         </header>
-        <main className="flex-1 overflow-y-auto p-3 sm:p-6 relative">
+        <main className="flex-1 overflow-y-auto p-3 sm:p-6 pb-24 relative">
           {children}
         </main>
       </div>

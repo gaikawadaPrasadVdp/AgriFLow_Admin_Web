@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useDelayedLoading } from '@/hooks/useDelayedLoading';
 
 export interface PaginationBarProps {
   page: number;
@@ -24,6 +25,8 @@ export function PaginationBar({
   isFetching = false,
   pageSizeOptions = [10, 20, 50, 100],
 }: PaginationBarProps) {
+  const showUpdating = useDelayedLoading(isFetching, 300);
+
   if (total <= 0) return null;
 
   const safeTotalPages = Math.max(1, totalPages || Math.ceil(total / Math.max(1, pageSize)));
@@ -53,8 +56,8 @@ export function PaginationBar({
           Showing <strong className="text-gray-800">{start}–{end}</strong> of{' '}
           <strong className="text-gray-800">{total}</strong>
         </span>
-        {isFetching && (
-          <span className="inline-flex items-center gap-1.5 text-primary-600 font-medium">
+        {showUpdating && (
+          <span className="inline-flex items-center gap-1.5 text-primary-600 font-medium animate-fadeIn">
             <span className="w-3 h-3 border-2 border-primary-300 border-t-primary-600 rounded-full animate-spin" />
             Updating…
           </span>

@@ -74,7 +74,17 @@ export default function NotificationCenter() {
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+        setSelectedNotif(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', onKey);
+    };
   }, []);
 
   const markOneRead = async (notifId) => {
@@ -110,7 +120,7 @@ export default function NotificationCenter() {
     setSelectedNotif(null);
     try {
       const adminId = user.id;
-      if (notif.reference_type === 'farmer') {
+      if (notif.reference_type === 'farmer' || notif.reference_type === 'user') {
         await managerService.approveFarmer(notif.reference_id, approve ? 'active' : 'rejected', null, adminId);
       } else if (notif.reference_type === 'bank_request' || notif.reference_type === 'bank_change_request') {
         await managerService.reviewBankRequest(notif.reference_id, approve ? 'approved' : 'rejected', null, adminId);
@@ -122,6 +132,9 @@ export default function NotificationCenter() {
         await markOneRead(notif.id);
         const basePath = user?.role === 'super_admin' ? '/admin/dashboard/op' : '/manager/dashboard';
         router.push(`${basePath}/grain-sales`);
+        return;
+      } else {
+        await markOneRead(notif.id);
         return;
       }
 
@@ -143,13 +156,19 @@ export default function NotificationCenter() {
 
   return (
     <div className="relative" ref={dropdownRef}>
-      <button 
-        onClick={() => setIsOpen(!isOpen)} 
-        className="relative p-2 text-gray-600 hover:bg-gray-100 rounded-full transition-colors"
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
+        aria-expanded={isOpen}
+        className="relative p-2 text-gray-600 hover:bg-gray-100 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
       >
         <Bell size={20} />
         {unreadCount > 0 && (
-          <span className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-agro-error text-[10px] font-bold text-white">
+          <span
+            aria-live="polite"
+            className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-agro-error text-[10px] font-bold text-white tabular-nums"
+          >
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
@@ -239,7 +258,8 @@ export default function NotificationCenter() {
             </div>
             
             {(user?.role === 'super_admin' || user?.role === 'admin' || (user?.role === 'manager' && selectedNotif.reference_type !== 'bank_request' && selectedNotif.reference_type !== 'bank_change_request')) &&
-             selectedNotif.reference_type && selectedNotif.reference_id && !selectedNotif.is_read && (
+             ['farmer', 'user', 'bank_request', 'bank_change_request', 'booking_slot', 'seed_purchase', 'grain_sale'].includes(selectedNotif.reference_type) &&
+             selectedNotif.reference_id && !selectedNotif.is_read && (
               selectedNotif.reference_type === 'grain_sale' ? (
                 <div className="p-5 border-t border-gray-100 bg-gray-50 flex gap-3">
                   <button

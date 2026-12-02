@@ -48,11 +48,25 @@ export default function WarehouseView() {
 
   const hasErrors = Object.values(fieldErrors).some(err => err !== null);
 
-  const { data: warehouses = [], isLoading: loading } = useQuery<any[]>({
+  const { data: warehouses = [], isLoading: loading, isError, refetch } = useQuery<any[]>({
     queryKey: ['admin-warehouses'],
     queryFn: () => warehouseService.getWarehouses(),
     ...CACHE_TIMES.LONG
   });
+
+  useEffect(() => {
+    if (!showModal && !showInvModal && !showSlotModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) {
+        setFieldErrors({});
+        setShowModal(false);
+        setShowInvModal(false);
+        setShowSlotModal(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showModal, showInvModal, showSlotModal, saving]);
 
   const { data: slots = [], isLoading: slotsLoading } = useQuery<any[]>({
     queryKey: ['admin-warehouse-slots', selectedInventory?.id],
@@ -62,10 +76,12 @@ export default function WarehouseView() {
   });
 
   useEffect(() => {
-    if (selectedInventory && warehouses.length) {
-      const updated = warehouses.find((w: any) => w.id === selectedInventory.id);
-      if (updated) setSelectedInventory(updated);
-    }
+    if (!warehouses.length) return;
+    setSelectedInventory((prev: any) => {
+      if (!prev) return prev;
+      const updated = warehouses.find((w: any) => w.id === prev.id);
+      return updated || prev;
+    });
   }, [warehouses]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -131,6 +147,15 @@ export default function WarehouseView() {
   };
 
   const sortedWarehouses = sortArray(warehouses, sort, order);
+
+  if (isError) {
+    return (
+      <div className="glass-card p-8 text-center text-red-600 space-y-3">
+        <p className="font-semibold">Failed to load warehouses. Please try again.</p>
+        <button type="button" onClick={() => refetch()} className="btn-primary text-sm">Retry</button>
+      </div>
+    );
+  }
 
   return (
     <div className="animate-fade-in">
@@ -255,7 +280,14 @@ export default function WarehouseView() {
                       return (
                         <div key={slot.id} className="p-3 border border-gray-100 rounded-xl bg-gray-50 flex justify-between items-center">
                           <div>
-                            <p className="font-semibold text-gray-800">{slot.slot_date}</p>
+                            <div className="flex items-center gap-2">
+                              <p className="font-semibold text-gray-800">{slot.slot_date}</p>
+                              {slot.status && (
+                                <span className={`badge text-[10px] ${slot.status === 'cancelled' ? 'badge-red' : 'badge-green'}`}>
+                                  {slot.status}
+                                </span>
+                              )}
+                            </div>
                             <p className="text-xs text-gray-500">{slot.start_time} - {slot.end_time}</p>
                           </div>
                           <div className="text-right">
@@ -279,11 +311,11 @@ export default function WarehouseView() {
       </div>
 
       {showModal && (
-        <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" onClick={() => { setFieldErrors({}); setShowModal(false); }}>
+          <div role="dialog" aria-modal="true" className="modal-content" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <div className="flex items-center gap-3"><div className="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center"><Warehouse size={20} className="text-blue-600" /></div><div><h3 className="font-bold text-gray-800">{t("add_warehouse")}</h3></div></div>
-              <button onClick={() => setShowModal(false)} className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => { setFieldErrors({}); setShowModal(false); }} aria-label="Close warehouse modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form id="warehouse-form" onSubmit={handleSubmit} noValidate className="modal-body space-y-4">
               <div>
@@ -313,11 +345,11 @@ export default function WarehouseView() {
       )}
 
       {showInvModal && selectedInventory && (
-        <div className="modal-overlay" onClick={() => setShowInvModal(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" onClick={() => { setFieldErrors({}); setShowInvModal(false); }}>
+          <div role="dialog" aria-modal="true" className="modal-content" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <div className="flex items-center gap-3"><div className="w-10 h-10 bg-green-100 rounded-xl flex items-center justify-center"><PackageSearch size={20} className="text-green-600" /></div><div><h3 className="font-bold text-gray-800">{t('add_inventory_to', 'Add Inventory to')} {selectedInventory.name}</h3></div></div>
-              <button onClick={() => setShowInvModal(false)} className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => { setFieldErrors({}); setShowInvModal(false); }} aria-label="Close add inventory modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form id="inventory-form" onSubmit={handleAddInventory} noValidate className="modal-body space-y-4">
               <div>
@@ -355,11 +387,11 @@ export default function WarehouseView() {
       )}
 
       {showSlotModal && selectedInventory && (
-        <div className="modal-overlay" onClick={() => setShowSlotModal(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" onClick={() => { setFieldErrors({}); setShowSlotModal(false); }}>
+          <div role="dialog" aria-modal="true" className="modal-content" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <div className="flex items-center gap-3"><div className="w-10 h-10 bg-purple-100 rounded-xl flex items-center justify-center"><PackageSearch size={20} className="text-purple-600" /></div><div><h3 className="font-bold text-gray-800">{t('add_time_slot', 'Add Time Slot')}</h3><p className="text-xs text-gray-500">{selectedInventory.name}</p></div></div>
-              <button onClick={() => setShowSlotModal(false)} className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => { setFieldErrors({}); setShowSlotModal(false); }} aria-label="Close add time slot modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form id="slot-form" onSubmit={handleCreateSlot} noValidate className="modal-body space-y-4">
               <div>

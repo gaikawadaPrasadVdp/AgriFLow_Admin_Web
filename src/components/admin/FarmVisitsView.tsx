@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
@@ -55,6 +55,19 @@ export default function FarmVisitsView() {
   const [addForm, setAddForm] = useState({ crop_id: '', farmer_id: '', admin_id: '', visit_month: '', scheduled_date: '' });
   const [adding, setAdding] = useState(false);
 
+  useEffect(() => {
+    if (!showAddModal && !detailVisit && !previewPhoto) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !adding) {
+        setShowAddModal(false);
+        setDetailVisit(null);
+        setPreviewPhoto(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showAddModal, detailVisit, previewPhoto, adding]);
+
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'super_admin';
 
@@ -65,7 +78,7 @@ export default function FarmVisitsView() {
   });
   const managers = Array.isArray(managersData) ? managersData : (managersData?.managers || []);
 
-  const { data: visitsResult, isLoading: loading, isFetching } = useQuery<any>({
+  const { data: visitsResult, isLoading: loading, isFetching, isError, refetch } = useQuery<any>({
     queryKey: ['admin-visits', user?.id, user?.role, page, pageSize, filter, search, sort, order],
     queryFn: () => managerService.getVisitsPaginated(user?.id, user?.role, { page, page_size: pageSize, status: filter, search, sort, order }),
     enabled: !!user?.id,
@@ -75,17 +88,21 @@ export default function FarmVisitsView() {
   const pagination = visitsResult?.pagination || { page, page_size: pageSize, total: visits.length, total_pages: 1 };
 
   const handleAction = async (id: string, status: string) => {
-    const acresVal = visitAcres[id] ? parseFloat(visitAcres[id]) : 1;
-    if (visitAcres[id] && (isNaN(acresVal) || acresVal <= 0)) {
-      return toast.error('Verified acres must be greater than 0');
+    const rawAcres = (visitAcres[id] || '').trim();
+    if (rawAcres) {
+      const parsed = parseFloat(rawAcres);
+      if (isNaN(parsed) || parsed <= 0) {
+        return toast.error('Verified acres must be greater than 0');
+      }
     }
+    const acresVal = rawAcres ? parseFloat(rawAcres) : undefined;
     setCompletingId(id);
     try {
       const reportNote = (visitReportText[id] || '').trim() || 'Farm visit verified and completed';
       const visitData: any = {
         status,
         actual_date: new Date().toISOString().split('T')[0],
-        verified_acres: acresVal || 1,
+        ...(acresVal !== undefined ? { verified_acres: acresVal } : {}),
         report: reportNote,
         diagnosis: visitDiagnosis[id] || null,
         image_path: selectedPhotoPath[id] || selectedPhoto[id] || null,
@@ -118,7 +135,7 @@ export default function FarmVisitsView() {
     e.preventDefault();
     if (!addForm.crop_id || !addForm.visit_month || !addForm.scheduled_date) return toast.error('All fields required');
     const vm = Number(addForm.visit_month);
-    if (isNaN(vm) || vm < 1 || vm > 24) return toast.error('Visit month must be between 1 and 24');
+    if (!Number.isInteger(vm) || vm < 1 || vm > 6) return toast.error('Visit month must be between 1 and 6');
     setAdding(true);
     try {
       await managerService.scheduleVisit(addForm, user?.id, user?.role);
@@ -371,7 +388,7 @@ export default function FarmVisitsView() {
             className="input-field pl-10"
           />
         </div>
-        <div className="tab-nav mb-0 flex-shrink-0">
+        <div className="tab-nav scroll-snap-x mb-0 flex-shrink-0">
           {[
             { key: 'all', label: 'All' },
             { key: 'scheduled', label: 'Scheduled' },
@@ -380,7 +397,7 @@ export default function FarmVisitsView() {
           ].map(({ key, label }) => (
             <button
               key={key}
-              className={`tab-btn capitalize ${filter === key ? 'active' : ''}`}
+              className={`tab-btn scroll-snap-item capitalize ${filter === key ? 'active' : ''}`}
               onClick={() => { setFilter(key); resetPage(); }}
             >
               {label}
@@ -408,11 +425,24 @@ export default function FarmVisitsView() {
         </select>
       </div>
 
+      {isError ? (
+        <div className="glass-card p-8 text-center text-red-600 space-y-3">
+          <p className="font-semibold">Failed to load farm visits. Please try again.</p>
+          <button type="button" onClick={() => refetch()} className="btn-primary text-sm">Retry</button>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {loading ? (
           <GridSkeleton count={6} />
         ) : filtered.length === 0 ? (
-          <p className="col-span-full text-center py-12 text-gray-400">{t('no_visits_found')}</p>
+          <div className="col-span-full text-center py-12 text-gray-400 space-y-2">
+            <p>{t('no_visits_found')}</p>
+            {(search || filter !== 'all') && (
+              <button type="button" onClick={() => { setSearch(''); setFilter('all'); resetPage(); }} className="text-xs font-semibold text-primary-600 hover:underline">
+                Clear filters
+              </button>
+            )}
+          </div>
         ) : (
           filtered.map((v: any) => (
             <div key={v.id} className="glass-card p-5 hover-lift flex flex-col gap-0">
@@ -544,7 +574,11 @@ export default function FarmVisitsView() {
                       </div>
                       <button
                         className="absolute top-2 right-2 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center"
-                        onClick={(e) => { e.stopPropagation(); setSelectedPhoto(p => { const n = { ...p }; delete n[v.id]; return n; }); }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedPhoto(p => { const n = { ...p }; delete n[v.id]; return n; });
+                          setSelectedPhotoPath(p => { const n = { ...p }; delete n[v.id]; return n; });
+                        }}
                       >
                         <X size={11} />
                       </button>
@@ -605,8 +639,9 @@ export default function FarmVisitsView() {
           ))
         )}
       </div>
+      )}
 
-      {!loading && (
+      {!loading && !isError && (
         <div className="mt-6 glass-card overflow-hidden">
           <PaginationBar
             page={pagination.page}
@@ -622,8 +657,8 @@ export default function FarmVisitsView() {
       )}
 
       {showAddModal && (
-        <div className="modal-overlay" onClick={() => setShowAddModal(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" onClick={() => !adding && setShowAddModal(false)}>
+          <div role="dialog" aria-modal="true" className="modal-content" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center text-primary-600">
@@ -634,7 +669,7 @@ export default function FarmVisitsView() {
                   <p className="text-xs text-gray-500">Manually schedule a visit for a farmer</p>
                 </div>
               </div>
-              <button onClick={() => setShowAddModal(false)} className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => setShowAddModal(false)} aria-label="Close schedule visit modal" className="btn-icon"><X size={18} /></button>
             </div>
             
             <form onSubmit={handleAddVisit} noValidate className="modal-body space-y-4">
@@ -685,9 +720,9 @@ export default function FarmVisitsView() {
                   <input 
                     type="number" 
                     min="1" 
-                    max="100"
+                    max="6"
                     className="input-field" 
-                    placeholder="e.g. 2"
+                    placeholder="1–6"
                     value={addForm.visit_month}
                     onChange={e => setAddForm(f => ({ ...f, visit_month: e.target.value }))}
                     required
@@ -720,7 +755,7 @@ export default function FarmVisitsView() {
 
       {detailVisit && (
         <div className="modal-overlay" onClick={() => setDetailVisit(null)}>
-          <div className="modal-content max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" className="modal-content max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center text-primary-600">
@@ -731,7 +766,7 @@ export default function FarmVisitsView() {
                   <p className="text-xs text-gray-500">Status: {detailVisit.status}</p>
                 </div>
               </div>
-              <button onClick={() => setDetailVisit(null)} className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => setDetailVisit(null)} aria-label="Close visit detail modal" className="btn-icon"><X size={18} /></button>
             </div>
             
             <div className="modal-body space-y-6 pb-6">

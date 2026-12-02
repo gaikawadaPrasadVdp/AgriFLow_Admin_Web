@@ -100,6 +100,7 @@ export const API_ENDPOINTS = {
   // Market Rates
   MARKET_RATES: {
     LIST_CREATE: '/market-rates',
+    BULK: '/market-rates/bulk',
     PUBLIC: '/public/market-rates',
   },
   // Public Website

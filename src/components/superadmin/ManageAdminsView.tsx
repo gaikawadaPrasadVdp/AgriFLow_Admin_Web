@@ -9,7 +9,7 @@ import { Shield, Plus, X, CheckCircle, Search, Edit2, Ban, Play } from 'lucide-r
 import toast from 'react-hot-toast';
 import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
-import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function ManageAdminsView() {
@@ -19,6 +19,8 @@ export default function ManageAdminsView() {
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
+  const [statusTarget, setStatusTarget] = useState<any>(null);
+  const [togglingStatus, setTogglingStatus] = useState(false);
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
   const [form, setForm] = useState({ id: null as string | null, name: '', phone: '', email: '', password: '', status: 'active' });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
@@ -57,7 +59,7 @@ export default function ManageAdminsView() {
     validateField('phone', clean);
   };
 
-  const { data: managersResult, isLoading: loading, isFetching } = useQuery<any>({
+  const { data: managersResult, isLoading: loading, isFetching, isError, refetch } = useQuery<any>({
     queryKey: ['superadmin-managers', page, pageSize, search, sort, order],
     queryFn: () => adminService.getManagersPaginated({ page, page_size: pageSize, search, sort, order }),
     placeholderData: keepPreviousData,
@@ -94,18 +96,32 @@ export default function ManageAdminsView() {
     finally { setSaving(false); }
   };
 
-  const handleToggleStatus = async (m: any) => {
-    const newStatus = m.status === 'active' ? 'suspended' : 'active';
+  const handleConfirmToggleStatus = async () => {
+    if (!statusTarget) return;
+    const newStatus = statusTarget.status === 'active' ? 'suspended' : 'active';
+    setTogglingStatus(true);
     try {
-      await adminService.updateManagerStatus(m.id, newStatus, user?.id);
+      await adminService.updateManagerStatus(statusTarget.id, newStatus, user?.id);
       toast.success(`Manager ${newStatus}`);
+      setStatusTarget(null);
       queryClient.invalidateQueries({ queryKey: ['superadmin-managers'] });
     } catch (err: any) {
       toast.error(err.message || 'Failed to change status');
+    } finally {
+      setTogglingStatus(false);
     }
   };
 
-  const filtered = managers.filter((m: any) => m.name?.toLowerCase().includes(search.toLowerCase()) || m.phone?.includes(search));
+  const filtered = managers;
+
+  if (isError) {
+    return (
+      <div className="glass-card p-8 text-center text-red-600 space-y-3">
+        <p className="font-semibold">Failed to load system managers.</p>
+        <button type="button" onClick={() => refetch()} className="btn-primary text-sm">Retry</button>
+      </div>
+    );
+  }
 
   return (
     <div className="animate-fade-in">
@@ -125,7 +141,16 @@ export default function ManageAdminsView() {
           {loading
             ? <ListSkeleton rows={4} />
             : filtered.length === 0
-              ? <p className="text-center py-10 text-gray-400 text-sm">{t('no_managers_found')}</p>
+              ? (
+                <div className="text-center py-10 text-gray-400 text-sm space-y-2">
+                  <p>{t('no_managers_found')}</p>
+                  {search && (
+                    <button type="button" onClick={() => { setSearch(''); resetPage(); }} className="text-xs font-semibold text-primary-600 hover:underline">
+                      Clear search
+                    </button>
+                  )}
+                </div>
+              )
               : filtered.map((m: any) => (
                 <div key={m.id} className="p-4 space-y-2">
                   <div className="flex items-start justify-between gap-2">
@@ -141,10 +166,26 @@ export default function ManageAdminsView() {
                   <p className="text-xs text-gray-500">{m.email || '-'}</p>
                   <p className="text-xs text-gray-400">{m.created_at ? new Date(m.created_at).toLocaleDateString() : '-'}</p>
                   <div className="flex gap-2 pt-1">
-                    <button onClick={() => handleToggleStatus(m)} className={`p-2 rounded-lg transition-colors ${m.status === 'active' ? 'bg-red-50 text-red-500 hover:bg-red-100' : 'bg-green-50 text-green-500 hover:bg-green-100'}`} title={m.status === 'active' ? 'Deactivate' : 'Activate'}>
-                      {m.status === 'active' ? <Ban size={16} /> : <Play size={16} />}
-                    </button>
-                    <button onClick={() => openEdit(m)} className="p-2 bg-gray-100 text-gray-500 hover:text-primary-600 rounded-lg hover:bg-gray-200 transition-colors"><Edit2 size={16} /></button>
+                    <Tooltip content={m.status === 'active' ? 'Suspend manager access' : 'Activate manager'}>
+                      <button
+                        type="button"
+                        onClick={() => setStatusTarget(m)}
+                        aria-label={m.status === 'active' ? `Suspend ${m.name}` : `Activate ${m.name}`}
+                        className={`p-2 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${m.status === 'active' ? 'bg-red-50 text-red-500 hover:bg-red-100' : 'bg-green-50 text-green-500 hover:bg-green-100'}`}
+                      >
+                        {m.status === 'active' ? <Ban size={16} /> : <Play size={16} />}
+                      </button>
+                    </Tooltip>
+                    <Tooltip content="Edit manager">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(m)}
+                        aria-label={`Edit ${m.name}`}
+                        className="p-2 bg-gray-100 text-gray-500 hover:text-primary-600 rounded-lg hover:bg-gray-200 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                      >
+                        <Edit2 size={16} />
+                      </button>
+                    </Tooltip>
                   </div>
                 </div>
               ))
@@ -165,14 +206,25 @@ export default function ManageAdminsView() {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {loading ? <tr><td colSpan={6} className="p-0"><TableSkeleton rows={5} /></td></tr>
-                : filtered.length === 0 ? <tr><td colSpan={6} className="text-center py-10 text-gray-400">{t("no_managers_found")}</td></tr>
+                : filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="text-center py-10 text-gray-400">
+                      <p>{t("no_managers_found")}</p>
+                      {search && (
+                        <button type="button" onClick={() => { setSearch(''); resetPage(); }} className="mt-2 text-xs font-semibold text-primary-600 hover:underline">
+                          Clear search
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
                   : filtered.map((m: any) => (
                     <tr key={m.id} className="hover:bg-gray-50/50 transition-colors">
                       <td className="p-4 font-semibold text-gray-800 flex items-center gap-3">
                         <div className="w-8 h-8 rounded-lg bg-primary-50 flex items-center justify-center text-primary-600"><Shield size={14} /></div>
                         {m.name}
                       </td>
-                      <td className="p-4 text-gray-600">{m.phone}</td>
+                      <td className="p-4 text-gray-600 tabular-nums">{m.phone}</td>
                       <td className="p-4 text-gray-600">{m.email || '-'}</td>
                       <td className="p-4"><span className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider ${
                         m.status === 'active' ? 'bg-green-100 text-green-600' :
@@ -182,10 +234,26 @@ export default function ManageAdminsView() {
                       <td className="p-4 text-gray-400 text-sm">{m.created_at ? new Date(m.created_at).toLocaleDateString() : '-'}</td>
                       <td className="p-4 text-right">
                         <div className="flex items-center justify-end gap-2">
-                          <button onClick={() => handleToggleStatus(m)} className={`p-2 rounded-lg transition-colors ${m.status === 'active' ? 'bg-red-50 text-red-500 hover:bg-red-100' : 'bg-green-50 text-green-500 hover:bg-green-100'}`} title={m.status === 'active' ? 'Deactivate' : 'Activate'}>
-                            {m.status === 'active' ? <Ban size={16} /> : <Play size={16} />}
-                          </button>
-                          <button onClick={() => openEdit(m)} className="p-2 bg-gray-100 text-gray-500 hover:text-primary-600 rounded-lg hover:bg-gray-200 transition-colors"><Edit2 size={16} /></button>
+                          <Tooltip content={m.status === 'active' ? 'Suspend manager' : 'Activate manager'}>
+                            <button
+                              type="button"
+                              onClick={() => setStatusTarget(m)}
+                              aria-label={m.status === 'active' ? `Suspend ${m.name}` : `Activate ${m.name}`}
+                              className={`p-2 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${m.status === 'active' ? 'bg-red-50 text-red-500 hover:bg-red-100' : 'bg-green-50 text-green-500 hover:bg-green-100'}`}
+                            >
+                              {m.status === 'active' ? <Ban size={16} /> : <Play size={16} />}
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="Edit manager">
+                            <button
+                              type="button"
+                              onClick={() => openEdit(m)}
+                              aria-label={`Edit ${m.name}`}
+                              className="p-2 bg-gray-100 text-gray-500 hover:text-primary-600 rounded-lg hover:bg-gray-200 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                            >
+                              <Edit2 size={16} />
+                            </button>
+                          </Tooltip>
                         </div>
                       </td>
                     </tr>
@@ -228,7 +296,7 @@ export default function ManageAdminsView() {
                   onBlur={() => validateField('phone', form.phone)}
                   className={`input-field ${fieldErrors.phone ? 'border-red-400 ring-1 ring-red-200' : ''}`}
                   required
-                  maxLength={10}
+                  maxLength={18}
                   inputMode="numeric"
                   autoComplete="off"
                   aria-invalid={!!fieldErrors.phone}
@@ -259,6 +327,29 @@ export default function ManageAdminsView() {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        isOpen={!!statusTarget}
+        title={statusTarget?.status === 'active' ? 'Suspend Manager Account' : 'Reactivate Manager Account'}
+        description={
+          statusTarget?.status === 'active'
+            ? 'Suspending this manager will immediately revoke their portal access until reactivated.'
+            : 'Reactivating this account restores manager access to the portal.'
+        }
+        confirmLabel={statusTarget?.status === 'active' ? 'Suspend Manager' : 'Activate Manager'}
+        variant={statusTarget?.status === 'active' ? 'danger' : 'primary'}
+        isLoading={togglingStatus}
+        previewItems={
+          statusTarget
+            ? [
+                { label: 'Name', value: statusTarget.name || '-' },
+                { label: 'Mobile', value: statusTarget.phone || '-' },
+                { label: 'Email', value: statusTarget.email || '-' },
+              ]
+            : undefined
+        }
+        onConfirm={handleConfirmToggleStatus}
+        onCancel={() => setStatusTarget(null)}
+      />
     </div>
   );
 }

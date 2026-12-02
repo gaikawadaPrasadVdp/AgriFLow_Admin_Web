@@ -1,12 +1,22 @@
-import React, { useState } from 'react';
-import { TrendingUp, X, ChevronUp, ChevronDown } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { TrendingUp, X, ChevronDown } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import marketService from '../../services/marketService';
 import { useAuth } from '../../context/AuthContext';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 export default function LiveMarketRatesWidget() {
   const { user } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen]);
 
   const { data: marketRates = [], isLoading } = useQuery({
     queryKey: ['admin-market-rates-widget'],
@@ -23,7 +33,12 @@ export default function LiveMarketRatesWidget() {
             <div className="flex items-center gap-2 font-bold">
               <TrendingUp size={18} className="animate-pulse" /> Live Market Rates
             </div>
-            <button onClick={() => setIsOpen(false)} className="hover:bg-white/20 p-1 rounded-full transition-colors">
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              aria-label="Close live market rates panel"
+              className="hover:bg-white/20 p-1 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
               <X size={18} />
             </button>
           </div>
@@ -42,7 +57,7 @@ export default function LiveMarketRatesWidget() {
                       <p className="font-bold text-gray-800 text-sm">{rate.crop_type}</p>
                       <span className="text-[10px] font-medium text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded mt-1 inline-block">Grade {rate.grade}</span>
                     </div>
-                    <div className="text-right">
+                    <div className="text-right tabular-nums">
                       <p className="text-lg font-bold text-green-600">₹{rate.price_per_kg}</p>
                       <p className="text-[10px] text-gray-400">per kg</p>
                     </div>
@@ -57,12 +72,17 @@ export default function LiveMarketRatesWidget() {
         </div>
       )}
 
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="w-14 h-14 bg-gradient-to-r from-primary-600 to-green-600 rounded-full flex items-center justify-center text-white shadow-xl hover:shadow-2xl hover:scale-105 transition-all duration-300"
-      >
-        {isOpen ? <ChevronDown size={24} /> : <TrendingUp size={24} />}
-      </button>
+      <Tooltip content={isOpen ? 'Hide live market rates' : 'Live market rates'} position="top-end">
+        <button
+          type="button"
+          onClick={() => setIsOpen(!isOpen)}
+          aria-label={isOpen ? 'Hide live market rates' : 'Show live market rates'}
+          aria-expanded={isOpen}
+          className="w-14 h-14 bg-gradient-to-r from-primary-600 to-green-600 rounded-full flex items-center justify-center text-white shadow-xl hover:shadow-2xl hover:scale-105 transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2"
+        >
+          {isOpen ? <ChevronDown size={24} /> : <TrendingUp size={24} />}
+        </button>
+      </Tooltip>
     </div>
   );
 }

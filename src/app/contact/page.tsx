@@ -5,6 +5,7 @@ import { PublicNavbar, PublicFooter } from '@/components/layout';
 import { Card, Input, Textarea, Select, Button, Badge, Alert } from '@/components/ui';
 import { publicService } from '@/services/publicService';
 import { parseApiError } from '@/lib/utils';
+import { sanitizeMobileInput } from '@/utils/validators';
 import { Phone, Mail, MapPin, Send, CheckCircle2 } from 'lucide-react';
 
 export default function ContactPage() {
@@ -170,10 +171,10 @@ export default function ContactPage() {
                       label="Mobile Number"
                       placeholder="e.g. 9876543210"
                       required
-                      maxLength={10}
+                      maxLength={18}
                       inputMode="numeric"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      onChange={(e) => setPhone(sanitizeMobileInput(e.target.value))}
                     />
 
                     <div>

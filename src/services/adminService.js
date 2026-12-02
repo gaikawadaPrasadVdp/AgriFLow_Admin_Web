@@ -103,6 +103,7 @@ export const adminService = {
     return {
       items: res.data.map((f) => ({
         ...f,
+        village: f.farmer_profile?.village || f.village || null,
         address: f.farmer_profile?.address || f.address || null,
         acres_of_land: f.farmer_profile?.acres_of_land || f.acres_of_land || null,
         crop_address: f.farmer_profile?.address || f.crop_address || null,
@@ -128,6 +129,7 @@ export const adminService = {
     const list = Array.isArray(res) ? res : res?.data || [];
     const mapped = list.map((f) => ({
       ...f,
+      village: f.farmer_profile?.village || f.village || null,
       address: f.farmer_profile?.address || f.address || null,
       acres_of_land: f.farmer_profile?.acres_of_land || f.acres_of_land || null,
       crop_address: f.farmer_profile?.address || f.crop_address || null,

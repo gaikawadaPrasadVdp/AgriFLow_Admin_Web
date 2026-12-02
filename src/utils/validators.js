@@ -8,7 +8,18 @@
 // symbols, emoji, +/-, brackets) can never actually land in the input,
 // regardless of whether they arrived via typing, paste, or autofill.
 export function sanitizeMobileInput(raw) {
-  return (raw || '').replace(/[^0-9]/g, '').slice(0, 10);
+  let digits = (raw || '').replace(/[^0-9]/g, '');
+  if (digits.length >= 12 && digits.startsWith('91')) {
+    return digits.slice(2, 12);
+  }
+  if (digits.length === 11 && digits.startsWith('91')) {
+    // Allow 11th digit through while user finishes typing a 12-digit 91+mobile number
+    return digits;
+  }
+  if (digits.length >= 11 && digits.startsWith('0')) {
+    return digits.slice(1, 11);
+  }
+  return digits.slice(0, 10);
 }
 
 const validators = {
@@ -24,10 +35,11 @@ const validators = {
   },
 
   name: (v) => {
-    if (!v) return 'Name is required';
-    if (v.length < 2) return 'Name must be at least 2 characters';
-    if (v.length > 100) return 'Name must be less than 100 characters';
-    if (!/^[a-zA-Z\s]+$/.test(v)) return 'Name can only contain letters and spaces';
+    const trimmed = typeof v === 'string' ? v.trim() : '';
+    if (!trimmed) return 'Name is required';
+    if (trimmed.length < 2) return 'Name must be at least 2 characters';
+    if (trimmed.length > 100) return 'Name must be less than 100 characters';
+    if (!/^[a-zA-Z][a-zA-Z\s.'-]*$/.test(trimmed)) return 'Name can only contain letters, spaces, dots, hyphens, and apostrophes';
     return null;
   },
 
@@ -80,7 +92,11 @@ const validators = {
   date: (v) => {
     if (!v) return 'Date is required';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return 'Date must be in YYYY-MM-DD format';
-    if (isNaN(new Date(v).getTime())) return 'Invalid date';
+    const [y, m, d] = v.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (isNaN(dt.getTime()) || dt.getUTCFullYear() !== y || dt.getUTCMonth() + 1 !== m || dt.getUTCDate() !== d) {
+      return 'Invalid calendar date';
+    }
     return null;
   },
 

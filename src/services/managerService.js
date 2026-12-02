@@ -487,17 +487,28 @@ export const managerService = {
   },
 
   async procureGrainBooking(procData, adminId, adminName) {
+    if (procData.procurement_status === 'Rejected') {
+      if (procData.slot_id) {
+        await apiClient.patch(API_ENDPOINTS.BOOKINGS.STATUS(procData.slot_id), {
+          status: 'cancelled',
+          notes: procData.remarks || 'Booking rejected during grain intake inspection'
+        });
+      }
+      return null;
+    }
+
     const gradeMap = { Good: 'A', Average: 'B', Bad: 'C' };
     const grade = procData.grade || gradeMap[procData.quality] || 'A';
     const goodKg = parseFloat(procData.good_material_kg ?? procData.good_quantity_kg ?? procData.received_qty_kg ?? 0);
     const rawKg = parseFloat(procData.raw_material_kg ?? procData.quantity_kg ?? goodKg);
-    const wastageKg = procData.wastage_kg !== undefined
+    const wastageKg = procData.wastage_kg !== undefined && procData.wastage_kg !== null
       ? parseFloat(procData.wastage_kg)
       : Math.max(0, Number((rawKg - goodKg).toFixed(2)));
-    const normalizedRawKg = goodKg + wastageKg > 0 ? Number((goodKg + wastageKg).toFixed(2)) : rawKg;
+    const normalizedRawKg = Number((goodKg + wastageKg).toFixed(2));
 
     const sale = await apiClient.post(API_ENDPOINTS.GRAIN_SALES.PROCURE, {
       farmer_id: procData.farmer_id,
+      ...(procData.warehouse_id ? { warehouse_id: procData.warehouse_id } : {}),
       grain_type: procData.grain_type,
       grade,
       raw_material_kg: normalizedRawKg,
@@ -506,9 +517,8 @@ export const managerService = {
     });
 
     if (procData.slot_id) {
-      const targetBookingStatus = procData.procurement_status === 'Rejected' ? 'cancelled' : 'completed';
       await apiClient.patch(API_ENDPOINTS.BOOKINGS.STATUS(procData.slot_id), {
-        status: targetBookingStatus,
+        status: 'completed',
         notes: procData.remarks || `Procured (${procData.quality || 'Good'}, grade ${grade})`
       }).catch(() => null);
     }

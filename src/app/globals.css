@@ -16,7 +16,7 @@
 @layer components {
   /* Glass card */
   .glass-card {
-    @apply bg-white/80 backdrop-blur-sm border border-white/20 rounded-2xl shadow-card;
+    @apply bg-white/90 backdrop-blur-sm border border-gray-200/80 rounded-2xl shadow-card;
   }
   .glass-card-dark {
     @apply bg-agro-green/90 backdrop-blur-sm border border-white/10 rounded-2xl;
@@ -26,31 +26,40 @@
   .btn-primary {
     @apply bg-agro-green text-white px-5 py-2.5 rounded-xl font-semibold text-sm
            hover:bg-primary-700 active:scale-95 transition-all duration-200
-           focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2
+           focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2
            disabled:opacity-50 disabled:cursor-not-allowed;
   }
   .btn-secondary {
     @apply bg-white text-agro-green border-2 border-agro-green px-5 py-2.5 rounded-xl font-semibold text-sm
            hover:bg-primary-50 active:scale-95 transition-all duration-200
-           focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2;
+           focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed;
   }
   .btn-gold {
     @apply bg-gold-500 text-white px-5 py-2.5 rounded-xl font-semibold text-sm
-           hover:bg-gold-600 active:scale-95 transition-all duration-200;
+           hover:bg-gold-600 active:scale-95 transition-all duration-200
+           focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500 focus-visible:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed;
   }
   .btn-danger {
     @apply bg-red-500 text-white px-5 py-2.5 rounded-xl font-semibold text-sm
-           hover:bg-red-600 active:scale-95 transition-all duration-200;
+           hover:bg-red-600 active:scale-95 transition-all duration-200
+           focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed;
   }
   .btn-ghost {
     @apply text-gray-600 px-4 py-2 rounded-lg font-medium text-sm
-           hover:bg-gray-100 active:scale-95 transition-all duration-200;
+           hover:bg-gray-100 active:scale-95 transition-all duration-200
+           focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1
+           disabled:opacity-50 disabled:cursor-not-allowed;
   }
   .btn-sm {
     @apply px-3 py-1.5 text-xs;
   }
   .btn-icon {
-    @apply p-2 rounded-lg hover:bg-gray-100 transition-colors duration-200 text-gray-600;
+    @apply p-2 rounded-lg hover:bg-gray-100 transition-colors duration-200 text-gray-600
+           focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1
+           disabled:opacity-50 disabled:cursor-not-allowed;
   }
 
   /* Form inputs */
@@ -74,7 +83,7 @@
     @apply w-12 h-12 rounded-xl flex items-center justify-center text-white text-xl;
   }
   .stat-value {
-    @apply text-3xl font-bold text-gray-900;
+    @apply text-3xl font-bold text-gray-900 tabular-nums;
   }
   .stat-label {
     @apply text-sm text-gray-500 font-medium;
@@ -84,11 +93,14 @@
   .data-table {
     @apply w-full border-collapse;
   }
+  .data-table thead th {
+    @apply sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm text-left text-xs font-semibold text-gray-600 uppercase tracking-wider px-4 py-3 border-b border-gray-200;
+  }
   .data-table th {
-    @apply bg-gray-50 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-4 py-3 border-b border-gray-200;
+    @apply bg-gray-50 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider px-4 py-3 border-b border-gray-200;
   }
   .data-table td {
-    @apply px-4 py-3.5 text-sm text-gray-700 border-b border-gray-100;
+    @apply px-4 py-3.5 text-sm text-gray-700 border-b border-gray-100 tabular-nums;
   }
   .data-table tbody tr {
     @apply hover:bg-primary-50/50 transition-colors duration-150;
@@ -150,25 +162,36 @@
     @apply bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto mx-auto my-auto;
   }
   .modal-header {
-    @apply p-6 border-b border-gray-100 flex items-center justify-between;
+    @apply sticky top-0 z-20 bg-white/95 backdrop-blur-sm p-6 border-b border-gray-100 flex items-center justify-between;
   }
   .modal-body {
     @apply p-6;
   }
   .modal-footer {
-    @apply p-6 border-t border-gray-100 flex gap-3 justify-end;
+    @apply sticky bottom-0 z-20 bg-white/95 backdrop-blur-sm p-6 border-t border-gray-100 flex gap-3 justify-end;
   }
 
   /* Nav tabs */
   .tab-nav {
-    @apply flex gap-1 bg-gray-100 p-1 rounded-xl mb-6;
+    @apply flex gap-1 bg-gray-100 p-1 rounded-xl mb-6 overflow-x-auto scroll-snap-x;
   }
   .tab-btn {
-    @apply flex-1 py-2 px-4 rounded-lg text-sm font-medium text-gray-600
-           hover:text-gray-900 transition-all duration-200;
+    @apply flex-1 py-2 px-4 rounded-lg text-sm font-medium text-gray-600 scroll-snap-item
+           whitespace-nowrap hover:text-gray-900 transition-all duration-200
+           focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500;
   }
   .tab-btn.active {
     @apply bg-white text-agro-green shadow-sm font-semibold;
+  }
+
+  /* Scroll Snap horizontal strips */
+  .scroll-snap-x {
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
+  }
+  .scroll-snap-item {
+    scroll-snap-align: start;
   }
 
   /* Crop cycle tracker */
@@ -247,4 +270,13 @@
   }
   .cycle-dot { @apply w-7 h-7 text-xs; }
   .section-card { @apply p-4; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

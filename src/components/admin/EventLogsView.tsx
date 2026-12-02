@@ -18,29 +18,24 @@ export default function EventLogsView() {
   const [search, setSearch] = useState('');
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
-  const { data: logsResult, isLoading: loading, isFetching } = useQuery<any>({
+  const { data: logsResult, isLoading: loading, isFetching, isError, refetch } = useQuery<any>({
     queryKey: ['admin-event-logs', page, pageSize, search, sort, order],
     enabled: isSuperAdmin,
     placeholderData: keepPreviousData,
     queryFn: async () => {
-      try {
-        const res = await adminService.getAuditLogsPaginated({ page, page_size: pageSize, search, sort, order });
-        return {
-          items: (res.items || []).map((log: any) => ({
-            id: log.id,
-            action: log.action,
-            entity: log.entity_type ? `${log.entity_type}#${log.entity_id}` : '-',
-            timestamp: new Date(log.created_at).getTime() / 1000,
-            details: log.details || '-',
-            manager: log.actor_name || log.name || 'System',
-            role: log.actor_role || log.role || '-',
-          })),
-          pagination: res.pagination,
-        };
-      } catch (err) {
-        console.error("Failed to fetch event logs:", err);
-        return { items: [], pagination: { page, page_size: pageSize, total: 0, total_pages: 0 } };
-      }
+      const res = await adminService.getAuditLogsPaginated({ page, page_size: pageSize, search, sort, order });
+      return {
+        items: (res.items || []).map((log: any) => ({
+          id: log.id,
+          action: log.action,
+          entity: log.entity_type ? `${log.entity_type}#${log.entity_id}` : '-',
+          timestamp: new Date(log.created_at).getTime() / 1000,
+          details: log.details || '-',
+          manager: log.actor_name || log.name || 'System',
+          role: log.actor_role || log.role || '-',
+        })),
+        pagination: res.pagination,
+      };
     }
   });
   const filtered = logsResult?.items || [];
@@ -52,17 +47,25 @@ export default function EventLogsView() {
       return;
     }
 
+    const escapeHtml = (v: unknown) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
     const title = 'System Event Logs';
     const tableHeaders = ['Timestamp', 'Manager', 'Action', 'Entity Affected', 'Details'];
     
     const tableRows = filtered.map((l: any) => {
       const date = new Date(l.timestamp * 1000).toLocaleString('en-IN');
       return `<tr>
-        <td>${date}</td>
-        <td>${l.manager}</td>
-        <td>${l.action}</td>
-        <td>${l.entity}</td>
-        <td>${l.details}</td>
+        <td>${escapeHtml(date)}</td>
+        <td>${escapeHtml(l.manager)}</td>
+        <td>${escapeHtml(l.action)}</td>
+        <td>${escapeHtml(l.entity)}</td>
+        <td>${escapeHtml(l.details)}</td>
       </tr>`;
     }).join('');
 
@@ -128,7 +131,16 @@ export default function EventLogsView() {
   };
 
   if (user && !isSuperAdmin) {
+    if (isError) {
     return (
+      <div className="glass-card p-8 text-center text-red-600 space-y-3">
+        <p className="font-semibold">Failed to load system event logs. Please try again.</p>
+        <button type="button" onClick={() => refetch()} className="btn-primary text-sm">Retry</button>
+      </div>
+    );
+  }
+
+  return (
       <div className="animate-fade-in">
         <div className="page-header">
           <h1 className="text-3xl font-bold text-gray-900">{t("event_logs") || "Event Logs"}</h1>
@@ -136,6 +148,15 @@ export default function EventLogsView() {
         <div className="card p-8 text-center text-sm text-gray-500">
           Audit logs are restricted to Super Admins.
         </div>
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="glass-card p-8 text-center text-red-600 space-y-3">
+        <p className="font-semibold">Failed to load system event logs. Please try again.</p>
+        <button type="button" onClick={() => refetch()} className="btn-primary text-sm">Retry</button>
       </div>
     );
   }
@@ -160,7 +181,16 @@ export default function EventLogsView() {
           {loading
             ? <ListSkeleton rows={4} />
             : filtered.length === 0
-              ? <p className="text-center py-10 text-gray-400 text-sm">{t('no_logs_found') || 'No event logs found'}</p>
+              ? (
+                <div className="text-center py-10 text-gray-400 text-sm space-y-2">
+                  <p>{t('no_logs_found') || 'No event logs found'}</p>
+                  {search && (
+                    <button type="button" onClick={() => { setSearch(''); resetPage(); }} className="text-xs font-semibold text-primary-600 hover:underline">
+                      Clear search
+                    </button>
+                  )}
+                </div>
+              )
               : filtered.map((l: any) => (
                 <div key={l.id} className="p-4 space-y-1">
                   <div className="flex items-start justify-between gap-2">
@@ -175,20 +205,31 @@ export default function EventLogsView() {
           }
         </div>
         {/* Desktop table */}
-        <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+        <div className="hidden sm:block table-container">
+          <table className="data-table">
             <thead>
-              <tr className="bg-gray-50">
-                <SortableTh label={t("timestamp") || "Timestamp"} column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider" />
-                <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">{t("manager") || "Manager"}</th>
-                <SortableTh label={t("action") || "Action"} column="action" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider" />
-                <SortableTh label={t("entity_affected") || "Farmer / Entity"} column="entity_type" currentSort={sort} currentOrder={order} onSort={toggleSort} className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider" />
-                <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">{t("details") || "Details"}</th>
+              <tr>
+                <SortableTh label={t("timestamp") || "Timestamp"} column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <th>{t("manager") || "Manager"}</th>
+                <SortableTh label={t("action") || "Action"} column="action" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label={t("entity_affected") || "Farmer / Entity"} column="entity_type" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <th>{t("details") || "Details"}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody>
               {loading ? <tr><td colSpan={5} className="p-0"><TableSkeleton rows={5} /></td></tr>
-                : filtered.length === 0 ? <tr><td colSpan={5} className="text-center py-10 text-gray-400">{t("no_logs_found") || "No event logs found"}</td></tr>
+                : filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="text-center py-10 text-gray-400">
+                      <p>{t("no_logs_found") || "No event logs found"}</p>
+                      {search && (
+                        <button type="button" onClick={() => { setSearch(''); resetPage(); }} className="mt-2 text-xs font-semibold text-primary-600 hover:underline">
+                          Clear search
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
                   : filtered.map((l: any) => (
                     <tr key={l.id} className="hover:bg-gray-50/50 transition-colors">
                       <td className="p-4 text-gray-600 text-sm">{new Date(l.timestamp * 1000).toLocaleString()}</td>

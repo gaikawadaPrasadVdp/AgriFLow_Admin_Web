@@ -17,6 +17,18 @@ export const marketService = {
     });
   },
 
+  async setRatesBulk(rates) {
+    return await apiClient.post(API_ENDPOINTS.MARKET_RATES.BULK, {
+      rates: rates.map((r) => ({
+        crop_type: r.crop_type,
+        grade: r.grade,
+        variety: r.variety || null,
+        price_per_kg: parseFloat(r.price_per_kg),
+        effective_date: r.effective_date || new Date().toISOString().split('T')[0],
+      })),
+    });
+  },
+
   async updateRate(rateId, rateData, adminId) {
     return await this.setRate(rateData, adminId);
   }

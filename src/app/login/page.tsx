@@ -20,13 +20,14 @@ const LANGUAGES = [
 
 export default function LoginPage() {
   const { t, i18n } = useTranslation();
-  const { login } = useAuth();
+  const { login, logout } = useAuth();
   const router = useRouter();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [loading, setLoading] = useState(false);
   const [remember, setRemember] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
 
   const validateField = (field: string, value: string) => {
@@ -57,6 +58,7 @@ export default function LoginPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    setLoginError(null);
     const idErr = validateField('identifier', identifier);
     const passErr = validateField('password', password);
     if (idErr || passErr || !identifier || !password) return toast.error(t('please_fill_all_fields'));
@@ -73,7 +75,9 @@ export default function LoginPage() {
         redirectUser(data.user?.role || data.profile?.role);
       }
     } catch (err: any) {
-      toast.error(err.message || 'Login failed');
+      const msg = err.message || 'Login failed';
+      setLoginError(msg);
+      toast.error(msg);
     } finally { setLoading(false); }
   };
 
@@ -86,15 +90,20 @@ export default function LoginPage() {
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    const pwdErr = validateField('newPwd', newPwd);
+    const confErr = validateField('confirmPwd', confirmPwd);
+    if (pwdErr || confErr) return toast.error(pwdErr || confErr || 'Invalid password');
     if (newPwd !== confirmPwd) return toast.error(t('passwords_do_not_match'));
-    const pwdErr = validators.password(newPwd);
-    if (pwdErr) return toast.error(pwdErr);
     setLoading(true);
     try {
       await authService.changePassword(tempPhone, oldPwd, newPwd);
+      await logout();
       toast.success('Password changed! Please login again.');
       setForceChange(false);
       setPassword('');
+      setNewPwd('');
+      setConfirmPwd('');
+      setFieldErrors({});
     } catch (err: any) {
       toast.error(err.message || 'Failed to change password');
     } finally { setLoading(false); }
@@ -121,13 +130,27 @@ export default function LoginPage() {
           <form onSubmit={handleChangePassword} noValidate className="space-y-4">
             <div>
               <label className="label">New Password</label>
-              <input type="password" value={newPwd} onChange={e => setNewPwd(e.target.value)}
-                placeholder="Min. 8 characters" className="input-field" />
+              <input
+                type="password"
+                value={newPwd}
+                onChange={e => { setNewPwd(e.target.value); setFieldErrors(prev => ({ ...prev, newPwd: null })); }}
+                onBlur={() => validateField('newPwd', newPwd)}
+                placeholder="Min. 8 characters (letters + numbers)"
+                className={`input-field ${fieldErrors.newPwd ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+              />
+              <FieldError error={fieldErrors.newPwd} />
             </div>
             <div>
               <label className="label">Confirm Password</label>
-              <input type="password" value={confirmPwd} onChange={e => setConfirmPwd(e.target.value)}
-                placeholder="Repeat new password" className="input-field" />
+              <input
+                type="password"
+                value={confirmPwd}
+                onChange={e => { setConfirmPwd(e.target.value); setFieldErrors(prev => ({ ...prev, confirmPwd: null })); }}
+                onBlur={() => validateField('confirmPwd', confirmPwd)}
+                placeholder="Repeat new password"
+                className={`input-field ${fieldErrors.confirmPwd ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+              />
+              <FieldError error={fieldErrors.confirmPwd} />
             </div>
             <button type="submit" disabled={loading}
               className="w-full py-3 bg-yellow-500 hover:bg-yellow-600 text-black font-bold rounded-xl transition-all">
@@ -202,14 +225,25 @@ export default function LoginPage() {
             </div>
 
             <form onSubmit={handleLogin} noValidate className="space-y-5">
+              {loginError && (
+                <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+                  {loginError}
+                </div>
+              )}
               <div>
                 <label className="label block text-sm font-medium text-gray-700 mb-1">Mobile Number</label>
                 <div className="relative">
                   <Phone size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
                   <input type="tel" value={identifier} onChange={handleIdentifierChange}
+                    onPaste={e => {
+                      e.preventDefault();
+                      const val = sanitizeMobileInput(e.clipboardData.getData('text'));
+                      setIdentifier(val);
+                      validateField('identifier', val);
+                    }}
                     onBlur={() => validateField('identifier', identifier)}
                     placeholder="Enter 10-digit mobile number" 
-                    maxLength={10}
+                    maxLength={18}
                     inputMode="numeric"
                     autoComplete="username"
                     className={`w-full pl-10 pr-4 py-3 bg-gray-50 border ${fieldErrors.identifier ? 'border-red-400 ring-1 ring-red-200' : 'border-gray-200'} rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all`} />

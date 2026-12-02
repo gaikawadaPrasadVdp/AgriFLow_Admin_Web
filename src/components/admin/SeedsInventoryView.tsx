@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
@@ -9,7 +9,7 @@ import { useAuth } from '@/context/AuthContext';
 import { CACHE_TIMES } from '@/lib/queryConfig';
 import { Package, Plus, X, CheckCircle, Edit, Search, Trash2, ImagePlus } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
+import { ConfirmDialog, ListSkeleton, PaginationBar, SortableTh, TableSkeleton, Tooltip } from '@/components/ui';
 import { usePagination, paginateArray, sortArray } from '@/hooks/usePagination';
 
 export default function SeedsInventoryView() {
@@ -25,7 +25,18 @@ export default function SeedsInventoryView() {
   const [initialForm, setInitialForm] = useState(defaultForm);
 
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<any>(null);
+  const [deleting, setDeleting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!showModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) setShowModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showModal, saving]);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -52,7 +63,7 @@ export default function SeedsInventoryView() {
     }
   };
 
-  const { data: seedsData, isLoading: loading } = useQuery<any>({
+  const { data: seedsData, isLoading: loading, isError, refetch } = useQuery<any>({
     queryKey: ['admin-seeds'],
     queryFn: () => adminService.getSeeds(),
     ...CACHE_TIMES.LONG
@@ -81,15 +92,19 @@ export default function SeedsInventoryView() {
 
   const isUnchanged = !!form.id && JSON.stringify(form) === JSON.stringify(initialForm);
 
-  const handleDelete = async (seed: any) => {
-    if (!window.confirm(`Are you sure you want to delete "${seed.name}"? This action cannot be undone.`)) return;
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await adminService.deleteSeed(seed.id);
+      await adminService.deleteSeed(deleteTarget.id);
       toast.success(t('seed_deleted', 'Seed deleted successfully'));
+      setDeleteTarget(null);
       queryClient.invalidateQueries({ queryKey: ['admin-seeds'] });
       queryClient.invalidateQueries({ queryKey: ['public-seeds'] });
     } catch (err: any) {
       toast.error(err.message || t('delete_failed', 'Delete failed'));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -147,6 +162,15 @@ export default function SeedsInventoryView() {
   const filtered = seeds.filter((s: any) => s.name?.toLowerCase().includes(search.toLowerCase()) || (s.variety || '').toLowerCase().includes(search.toLowerCase()));
   const sortedSeeds = sortArray(filtered, sort, order);
 
+  if (isError) {
+    return (
+      <div className="glass-card p-8 text-center text-red-600 space-y-3">
+        <p className="font-semibold">Failed to load seeds inventory. Please try again.</p>
+        <button type="button" onClick={() => refetch()} className="btn-primary text-sm">Retry</button>
+      </div>
+    );
+  }
+
   return (
     <div className="animate-fade-in">
       <div className="page-header">
@@ -167,7 +191,16 @@ export default function SeedsInventoryView() {
           {loading
             ? <ListSkeleton rows={4} />
             : sortedSeeds.length === 0
-              ? <p className="text-center py-10 text-gray-400 text-sm">{t('no_seeds_found')}</p>
+              ? (
+                <div className="text-center py-10 text-gray-400 text-sm space-y-2">
+                  <p>{t('no_seeds_found')}</p>
+                  {search && (
+                    <button type="button" onClick={() => { setSearch(''); resetPage(); }} className="text-xs font-semibold text-primary-600 hover:underline">
+                      Clear search
+                    </button>
+                  )}
+                </div>
+              )
               : paginateArray(sortedSeeds, page, pageSize).items.map((s: any) => (
                 <div key={s.id} className="p-4 space-y-2">
                   <div className="flex items-start justify-between gap-2">
@@ -188,8 +221,8 @@ export default function SeedsInventoryView() {
                   )}
                   {canManageSeeds && (
                     <div className="flex gap-1.5 pt-1">
-                      <button onClick={() => openEdit(s)} className="p-1.5 rounded-lg bg-blue-50 text-blue-500 hover:bg-blue-100" title={t('edit')}><Edit size={14} /></button>
-                      <button onClick={() => handleDelete(s)} className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100" title={t('delete', 'Delete')}><Trash2 size={14} /></button>
+                      <button onClick={() => openEdit(s)} aria-label={`Edit ${s.name}`} className="p-1.5 rounded-lg bg-blue-50 text-blue-500 hover:bg-blue-100" title={t('edit')}><Edit size={14} /></button>
+                      <button onClick={() => setDeleteTarget(s)} aria-label={`Delete ${s.name}`} className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100" title={t('delete', 'Delete')}><Trash2 size={14} /></button>
                     </div>
                   )}
                 </div>
@@ -211,7 +244,18 @@ export default function SeedsInventoryView() {
             </tr></thead>
             <tbody>
               {loading ? <tr><td colSpan={canManageSeeds ? 8 : 7} className="p-0"><TableSkeleton rows={5} /></td></tr>
-                : sortedSeeds.length === 0 ? <tr><td colSpan={canManageSeeds ? 8 : 7} className="text-center py-10 text-gray-400">{t("no_seeds_found")}</td></tr>
+                : sortedSeeds.length === 0 ? (
+                  <tr>
+                    <td colSpan={canManageSeeds ? 8 : 7} className="text-center py-10 text-gray-400">
+                      <p>{t("no_seeds_found")}</p>
+                      {search && (
+                        <button type="button" onClick={() => { setSearch(''); resetPage(); }} className="mt-2 text-xs font-semibold text-primary-600 hover:underline">
+                          Clear search
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
                   : paginateArray(sortedSeeds, page, pageSize).items.map((s: any) => (
                     <tr key={s.id}>
                       <td className="font-semibold text-gray-800">{s.name}</td>
@@ -234,8 +278,12 @@ export default function SeedsInventoryView() {
                       {canManageSeeds && (
                         <td>
                           <div className="flex items-center gap-1.5">
-                            <button onClick={() => openEdit(s)} className="p-1.5 rounded-lg bg-blue-50 text-blue-500 hover:bg-blue-100" title={t('edit')}><Edit size={14} /></button>
-                            <button onClick={() => handleDelete(s)} className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100" title={t('delete', 'Delete')}><Trash2 size={14} /></button>
+                            <Tooltip content={t('edit', 'Edit seed')} position="top">
+                              <button onClick={() => openEdit(s)} aria-label={`Edit ${s.name}`} className="p-1.5 rounded-lg bg-blue-50 text-blue-500 hover:bg-blue-100"><Edit size={14} /></button>
+                            </Tooltip>
+                            <Tooltip content={t('delete', 'Delete seed')} position="top">
+                              <button onClick={() => setDeleteTarget(s)} aria-label={`Delete ${s.name}`} className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"><Trash2 size={14} /></button>
+                            </Tooltip>
                           </div>
                         </td>
                       )}
@@ -261,14 +309,14 @@ export default function SeedsInventoryView() {
       </div>
 
       {showModal && (
-        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => setShowModal(false)}>
-          <div className="modal-content w-full mx-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => !saving && setShowModal(false)}>
+          <div role="dialog" aria-modal="true" className="modal-content w-full mx-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center"><Package size={20} className="text-primary-600" /></div>
                 <div><h3 className="font-bold text-gray-800">{form.id ? t('edit_seed') : t('add_new_seed')}</h3></div>
               </div>
-              <button onClick={() => setShowModal(false)} className="btn-icon"><X size={18} /></button>
+              <button onClick={() => setShowModal(false)} aria-label="Close seed modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form id="seed-form" onSubmit={handleSubmit} noValidate className="modal-body space-y-4">
               <div className="grid grid-cols-2 gap-4">
@@ -347,7 +395,7 @@ export default function SeedsInventoryView() {
             </form>
             <div className="modal-footer">
               <button onClick={() => setShowModal(false)} className="btn-ghost">{t("cancel")}</button>
-              <button type="submit" form="seed-form" disabled={saving || isUnchanged} className="btn-primary flex items-center gap-2">
+              <button type="submit" form="seed-form" disabled={saving || uploadingImage || isUnchanged} className="btn-primary flex items-center gap-2">
                 {saving ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <CheckCircle size={16} />}
                 {saving ? t('saving') : t('save_seed')}
               </button>
@@ -355,6 +403,26 @@ export default function SeedsInventoryView() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={!!deleteTarget}
+        title="Delete Seed Variety"
+        description="Permanently delete this seed listing? Farmers will no longer see or order this variety."
+        confirmLabel={deleteTarget ? `Delete "${deleteTarget.name}"` : 'Delete Seed'}
+        variant="danger"
+        isLoading={deleting}
+        previewItems={
+          deleteTarget
+            ? [
+                { label: 'Seed', value: deleteTarget.name || '-' },
+                { label: 'Variety', value: deleteTarget.variety || '-' },
+                { label: 'Stock', value: `${((deleteTarget.stock_kg || 0) / 100).toLocaleString('en-IN')} Qtl` },
+              ]
+            : undefined
+        }
+        onConfirm={handleDelete}
+        onCancel={() => !deleting && setDeleteTarget(null)}
+      />
     </div>
   );
 }

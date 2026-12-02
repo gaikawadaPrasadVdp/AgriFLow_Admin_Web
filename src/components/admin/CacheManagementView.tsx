@@ -1,9 +1,11 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Database, Trash2, RefreshCw, RotateCcw, CheckSquare, Square, AlertTriangle } from 'lucide-react';
+import { Database, Trash2, RefreshCw, RotateCcw, CheckSquare, Square, AlertTriangle, Shield } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useAuth } from '@/context/AuthContext';
+import { ConfirmDialog } from '@/components/ui';
 
 function estimateSize(data: any) {
   try {
@@ -25,9 +27,11 @@ function formatTime(ts: number) {
 }
 
 export default function CacheManagementView() {
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState(new Set<string>());
-  const [tick, setTick] = useState(0);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [, setTick] = useState(0);
 
   useEffect(() => {
     const cache = queryClient.getQueryCache();
@@ -35,9 +39,18 @@ export default function CacheManagementView() {
     return unsubscribe;
   }, [queryClient]);
 
-  const entries = useMemo(() => {
-    const queries = queryClient.getQueryCache().getAll();
-    return queries.map(q => ({
+  if (user && user.role !== 'super_admin') {
+    return (
+      <div className="glass-card p-10 text-center space-y-2 text-gray-500">
+        <Shield size={32} className="mx-auto text-gray-300" />
+        <p className="font-semibold text-gray-700">Restricted to Super Admins</p>
+      </div>
+    );
+  }
+
+  const queries = queryClient.getQueryCache().getAll();
+  const entries = queries
+    .map(q => ({
       key: JSON.stringify(q.queryKey),
       queryKey: q.queryKey,
       status: q.state.status,
@@ -45,8 +58,8 @@ export default function CacheManagementView() {
       dataUpdatedAt: q.state.dataUpdatedAt,
       size: estimateSize(q.state.data),
       observers: q.getObserversCount(),
-    })).sort((a, b) => b.dataUpdatedAt - a.dataUpdatedAt);
-  }, [queryClient, tick]);
+    }))
+    .sort((a, b) => b.dataUpdatedAt - a.dataUpdatedAt);
 
   const totalSize = entries.reduce((s, e) => s + e.size, 0);
   const lastRefresh = entries.reduce((max, e) => Math.max(max, e.dataUpdatedAt || 0), 0);
@@ -74,8 +87,9 @@ export default function CacheManagementView() {
   };
 
   const clearAll = () => {
-    if (!window.confirm('Clear the entire client-side cache? Every page will re-fetch fresh data on next visit.')) return;
     queryClient.clear();
+    setConfirmClearAll(false);
+    setSelected(new Set());
     toast.success('All client cache cleared');
   };
 
@@ -125,7 +139,7 @@ export default function CacheManagementView() {
         <button onClick={refreshAll} className="btn-primary flex items-center gap-2"><RefreshCw size={16} /> Refresh Active Queries</button>
         <button onClick={revalidateAll} className="btn-secondary flex items-center gap-2"><RotateCcw size={16} /> Revalidate All</button>
         <button onClick={clearSelected} className="btn-secondary flex items-center gap-2"><Trash2 size={16} /> Clear Selected ({selected.size})</button>
-        <button onClick={clearAll} className="btn-danger flex items-center gap-2"><Trash2 size={16} /> Clear All Cache</button>
+        <button onClick={() => setConfirmClearAll(true)} disabled={entries.length === 0} className="btn-danger flex items-center gap-2 disabled:opacity-50"><Trash2 size={16} /> Clear All Cache</button>
       </div>
 
       <div className="glass-card overflow-hidden">
@@ -185,6 +199,20 @@ export default function CacheManagementView() {
           </table>
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={confirmClearAll}
+        title="Clear Client Cache"
+        description="Clear the entire client-side query cache? Every dashboard page will re-fetch fresh data on next visit."
+        confirmLabel="Clear All Cache"
+        variant="danger"
+        previewItems={[
+          { label: 'Cached Queries', value: String(entries.length) },
+          { label: 'Cache Footprint', value: formatBytes(totalSize) },
+        ]}
+        onConfirm={clearAll}
+        onCancel={() => setConfirmClearAll(false)}
+      />
     </div>
   );
 }

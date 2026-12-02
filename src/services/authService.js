@@ -1,4 +1,4 @@
-import { apiClient, setAuthToken, removeAuthToken } from '../lib/api/client';
+import { apiClient, setAuthTokens, removeAuthToken } from '../lib/api/client';
 import { API_ENDPOINTS } from '../lib/api/config';
 
 export const authService = {
@@ -10,7 +10,7 @@ export const authService = {
       password
     });
 
-    const { access_token, user } = data;
+    const { access_token, refresh_token, user } = data;
 
     // Enforce Admin & Manager portal access
     const allowedRoles = ['manager', 'admin', 'super_admin'];
@@ -25,14 +25,14 @@ export const authService = {
     }
 
     const requirePasswordChange = user.first_login === true;
-    setAuthToken(access_token);
     const userJson = JSON.stringify(user);
+    setAuthTokens(access_token, refresh_token, remember && !requirePasswordChange);
     sessionStorage.setItem('agro_user', userJson);
     if (remember && !requirePasswordChange) {
-      localStorage.setItem('agro_token', access_token);
       localStorage.setItem('agro_user', userJson);
     } else {
       localStorage.removeItem('agro_token');
+      localStorage.removeItem('agro_refresh_token');
       localStorage.removeItem('agro_user');
     }
 

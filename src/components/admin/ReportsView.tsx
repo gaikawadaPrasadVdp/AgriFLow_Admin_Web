@@ -10,7 +10,7 @@ import managerService from '@/services/managerService';
 import ledgerService from '@/services/ledgerService';
 import warehouseService from '@/services/warehouseService';
 import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts';
-import { Download, Users, Sprout, Wheat, Receipt, Wallet, MapPin, Warehouse, TrendingUp } from 'lucide-react';
+import { Download, Users, Sprout, Wheat, Receipt, Wallet, MapPin, Warehouse, TrendingUp, Shield } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import toast from 'react-hot-toast';
 import { downloadPDFReport } from '@/utils/pdfExport';
@@ -70,44 +70,40 @@ export default function ReportsView() {
   const [dateRange, setDateRange] = useState('7days');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
+  const [exportProgress, setExportProgress] = useState<{ pct: number; label: string } | null>(null);
   const { page, pageSize, setPage, setPageSize, resetPage } = usePagination(20);
 
   const { data: dashData, isLoading: dashLoading } = useQuery<any>({
     queryKey: ['admin-dashboard'],
     queryFn: () => adminService.getDashboard(),
+    enabled: isSuperAdmin,
     ...CACHE_TIMES.SHORT
   });
 
-  const { data: rawFarmersData = [] } = useQuery<any>({ queryKey: ['report-farmers'], queryFn: () => adminService.getFarmers(), enabled: reportType === 'farmer_registrations', ...CACHE_TIMES.MEDIUM });
-  const farmersData = Array.isArray(rawFarmersData) ? rawFarmersData : (rawFarmersData?.farmers || []);
-
-  const { data: rawSeedPurchasesData = [] } = useQuery<any>({ queryKey: ['report-seed-purchases'], queryFn: () => adminService.getSeedPurchases(), enabled: reportType === 'seed_purchases', ...CACHE_TIMES.MEDIUM });
-  const seedPurchasesData = Array.isArray(rawSeedPurchasesData) ? rawSeedPurchasesData : (rawSeedPurchasesData?.purchases || []);
-
-  const { data: rawGrainSalesData = [] } = useQuery<any>({ queryKey: ['report-grain-sales'], queryFn: () => managerService.getGrainSales(), enabled: reportType === 'grain_sales', ...CACHE_TIMES.MEDIUM });
-  const grainSalesData = Array.isArray(rawGrainSalesData) ? rawGrainSalesData : (rawGrainSalesData?.sales || []);
-
-  const { data: rawTransactionsData = [] } = useQuery<any>({ queryKey: ['report-transactions'], queryFn: () => ledgerService.getTransactions(), enabled: reportType === 'transactions' || reportType === 'credit_ledger' || reportType === 'daily_billing', ...CACHE_TIMES.MEDIUM });
-  const transactionsData = Array.isArray(rawTransactionsData) ? rawTransactionsData : (rawTransactionsData?.data || []);
-
-  const { data: rawFarmVisitsData = [] } = useQuery<any>({ queryKey: ['report-visits'], queryFn: () => managerService.getVisits(), enabled: reportType === 'farm_visits', ...CACHE_TIMES.MEDIUM });
-  const farmVisitsData = Array.isArray(rawFarmVisitsData) ? rawFarmVisitsData : (rawFarmVisitsData?.visits || []);
-
-  const { data: rawWarehousesData = [] } = useQuery<any>({ queryKey: ['report-warehouses'], queryFn: () => warehouseService.getWarehouses(), enabled: reportType === 'warehouse_inventory', ...CACHE_TIMES.LONG });
-  const warehousesData = Array.isArray(rawWarehousesData) ? rawWarehousesData : (rawWarehousesData?.warehouses || []);
+  const { data: rawFarmersData = [] } = useQuery<any>({ queryKey: ['report-farmers'], queryFn: () => adminService.getFarmers(), enabled: isSuperAdmin && reportType === 'farmer_registrations', ...CACHE_TIMES.MEDIUM });
+  const { data: rawSeedPurchasesData = [] } = useQuery<any>({ queryKey: ['report-seed-purchases'], queryFn: () => adminService.getSeedPurchases(), enabled: isSuperAdmin && reportType === 'seed_purchases', ...CACHE_TIMES.MEDIUM });
+  const { data: rawGrainSalesData = [] } = useQuery<any>({ queryKey: ['report-grain-sales'], queryFn: () => managerService.getGrainSales(), enabled: isSuperAdmin && reportType === 'grain_sales', ...CACHE_TIMES.MEDIUM });
+  const { data: rawTransactionsData = [] } = useQuery<any>({ queryKey: ['report-transactions'], queryFn: () => ledgerService.getTransactions(), enabled: isSuperAdmin && (reportType === 'transactions' || reportType === 'credit_ledger' || reportType === 'daily_billing'), ...CACHE_TIMES.MEDIUM });
+  const { data: rawFarmVisitsData = [] } = useQuery<any>({ queryKey: ['report-visits'], queryFn: () => managerService.getVisits(), enabled: isSuperAdmin && reportType === 'farm_visits', ...CACHE_TIMES.MEDIUM });
+  const { data: rawWarehousesData = [] } = useQuery<any>({ queryKey: ['report-warehouses'], queryFn: () => warehouseService.getWarehouses(), enabled: isSuperAdmin && reportType === 'warehouse_inventory', ...CACHE_TIMES.LONG });
 
   const bounds = useMemo(() => getDateBounds(dateRange, customStart, customEnd), [dateRange, customStart, customEnd]);
 
-  const inRange = (dateStr: string | null | undefined) => {
-    if (!bounds || !dateStr) return true;
-    const d = new Date(dateStr);
-    return d >= bounds.start && d <= bounds.end;
-  };
-
   const reportConfig = useMemo(() => {
+    const farmersData = Array.isArray(rawFarmersData) ? rawFarmersData : (rawFarmersData?.farmers || []);
+    const seedPurchasesData = Array.isArray(rawSeedPurchasesData) ? rawSeedPurchasesData : (rawSeedPurchasesData?.purchases || []);
+    const grainSalesData = Array.isArray(rawGrainSalesData) ? rawGrainSalesData : (rawGrainSalesData?.sales || []);
+    const transactionsData = Array.isArray(rawTransactionsData) ? rawTransactionsData : (rawTransactionsData?.data || []);
+    const farmVisitsData = Array.isArray(rawFarmVisitsData) ? rawFarmVisitsData : (rawFarmVisitsData?.visits || []);
+    const warehousesData = Array.isArray(rawWarehousesData) ? rawWarehousesData : (rawWarehousesData?.warehouses || []);
+    const checkDate = (dateStr: string | null | undefined) => {
+      if (!bounds || !dateStr) return true;
+      const d = new Date(dateStr);
+      return d >= bounds.start && d <= bounds.end;
+    };
     switch (reportType) {
       case 'farmer_registrations': {
-        const rows = farmersData.filter((f: any) => inRange(f.created_at));
+        const rows = farmersData.filter((f: any) => checkDate(f.created_at));
         return {
           columns: ['Name', 'Email', 'Phone', 'Address', 'Acres', 'Status', 'Registered On'],
           rows: rows.map((f: any) => [f.name || '-', f.email || '-', f.phone || '-', f.address || '-', f.acres_of_land || 0, f.status, f.created_at ? new Date(f.created_at).toLocaleDateString('en-IN') : '-']),
@@ -115,7 +111,7 @@ export default function ReportsView() {
         };
       }
       case 'seed_purchases': {
-        const rows = seedPurchasesData.filter((s: any) => inRange(s.created_at));
+        const rows = seedPurchasesData.filter((s: any) => checkDate(s.created_at));
         const total = rows.reduce((sum: number, s: any) => sum + parseFloat(s.total_amount || 0), 0);
         return {
           columns: ['Farmer', 'Seed', 'Qty (Quintals)', 'Price/kg', 'Total Amount', 'Payment', 'Date'],
@@ -124,7 +120,7 @@ export default function ReportsView() {
         };
       }
       case 'grain_sales': {
-        const rows = grainSalesData.filter((g: any) => inRange(g.created_at));
+        const rows = grainSalesData.filter((g: any) => checkDate(g.created_at));
         const total = rows.reduce((sum: number, g: any) => sum + parseFloat(g.total_amount || 0), 0);
         return {
           columns: ['Farmer', 'Grain', 'Grade', 'Good Qty (Quintals)', 'Price/kg', 'Total Amount', 'Status', 'Date'],
@@ -133,7 +129,7 @@ export default function ReportsView() {
         };
       }
       case 'daily_billing': {
-        const rows = transactionsData.filter((tx: any) => tx.reference_type === 'billing' && inRange(tx.created_at));
+        const rows = transactionsData.filter((tx: any) => tx.reference_type === 'billing' && checkDate(tx.created_at));
         const total = rows.reduce((s: number, r: any) => s + parseFloat(r.amount || 0), 0);
         return {
           columns: ['Invoice #', 'Farmer/Customer', 'Amount', 'Payment Method', 'Direction', 'Status', 'Date/Time'],
@@ -153,7 +149,7 @@ export default function ReportsView() {
         };
       }
       case 'transactions': {
-        const rows = transactionsData.filter((tx: any) => inRange(tx.created_at));
+        const rows = transactionsData.filter((tx: any) => checkDate(tx.created_at));
         const credit = rows.filter((r: any) => r.direction === 'credit').reduce((s: number, r: any) => s + parseFloat(r.amount || 0), 0);
         const debit = rows.filter((r: any) => r.direction === 'debit').reduce((s: number, r: any) => s + parseFloat(r.amount || 0), 0);
         return {
@@ -163,7 +159,7 @@ export default function ReportsView() {
         };
       }
       case 'credit_ledger': {
-        const rows = transactionsData.filter((tx: any) => tx.direction === 'credit' && inRange(tx.created_at));
+        const rows = transactionsData.filter((tx: any) => tx.direction === 'credit' && checkDate(tx.created_at));
         const total = rows.reduce((s: number, r: any) => s + parseFloat(r.amount || 0), 0);
         return {
           columns: ['Farmer', 'Amount', 'Status', 'Description', 'Date'],
@@ -172,7 +168,7 @@ export default function ReportsView() {
         };
       }
       case 'farm_visits': {
-        const rows = farmVisitsData.filter((v: any) => inRange(v.scheduled_date || v.created_at));
+        const rows = farmVisitsData.filter((v: any) => checkDate(v.scheduled_date || v.created_at));
         return {
           columns: ['Farmer', 'Crop', 'Manager', 'Visit #', 'Scheduled Date', 'Status'],
           rows: rows.map((v: any) => [v.farmer_name || '-', v.crop_type || '-', v.manager_name || 'Unassigned', v.visit_month, v.scheduled_date ? new Date(v.scheduled_date).toLocaleDateString('en-IN') : '-', v.status]),
@@ -195,13 +191,17 @@ export default function ReportsView() {
       default:
         return { columns: [], rows: [], summary: [] };
     }
-  }, [reportType, farmersData, seedPurchasesData, grainSalesData, transactionsData, farmVisitsData, warehousesData, bounds]);
+  }, [reportType, rawFarmersData, rawSeedPurchasesData, rawGrainSalesData, rawTransactionsData, rawFarmVisitsData, rawWarehousesData, bounds]);
 
   const rangeLabel = DATE_RANGES.find(r => r.id === dateRange)?.label || 'All Time';
   const reportMeta = REPORT_TYPES.find(r => r.id === reportType) || REPORT_TYPES[0];
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (reportConfig.rows.length === 0) return toast.error('No data found for the selected range.');
+    setExportProgress({ pct: 30, label: `Preparing ${reportConfig.rows.length} rows...` });
+    await new Promise((r) => setTimeout(r, 120));
+    setExportProgress({ pct: 70, label: 'Formatting PDF report...' });
+    await new Promise((r) => setTimeout(r, 120));
     downloadPDFReport({
       title: reportMeta.title,
       filtersText: reportType === 'warehouse_inventory' ? 'Point-in-time snapshot' : `Period: ${rangeLabel}`,
@@ -209,8 +209,20 @@ export default function ReportsView() {
       columns: reportConfig.columns,
       rows: reportConfig.rows,
     }, `SriSivaSaiSeeds_${reportMeta.title.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}`);
+    setExportProgress({ pct: 100, label: 'Report exported!' });
     toast.success('Report downloaded');
+    setTimeout(() => setExportProgress(null), 500);
   };
+
+  if (user && !isSuperAdmin) {
+    return (
+      <div className="glass-card p-10 text-center space-y-2 text-gray-500">
+        <Shield size={32} className="mx-auto text-gray-300" />
+        <p className="font-semibold text-gray-700">Restricted to Super Admins</p>
+        <p className="text-xs text-gray-400">Financial and audit PDF report exports require a Super Admin account.</p>
+      </div>
+    );
+  }
 
   if (dashLoading) return <DashboardSkeleton />;
 
@@ -323,15 +335,34 @@ export default function ReportsView() {
           </div>
         )}
 
-        <div className="flex items-center justify-between bg-gray-50 rounded-xl p-4 mb-4 border border-gray-100">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gray-50 rounded-xl p-4 mb-4 border border-gray-100">
           <div>
             <p className="text-sm font-semibold text-gray-700">{reportMeta.title}</p>
-            <p className="text-xs text-gray-500">{reportConfig.rows.length} record(s) found{reportType !== 'warehouse_inventory' ? ` · ${rangeLabel}` : ''}</p>
+            <p className="text-xs text-gray-500">
+              {reportConfig.rows.length} record(s) ready{reportType !== 'warehouse_inventory' ? ` · ${rangeLabel}` : ''}
+              {reportConfig.summary[0] ? ` · ${reportConfig.summary[0]}` : ''}
+            </p>
           </div>
-          <button onClick={handleDownload} className="btn-primary flex items-center gap-2">
-            <Download size={16} /> Download PDF
+          <button
+            type="button"
+            onClick={handleDownload}
+            disabled={!!exportProgress || reportConfig.rows.length === 0}
+            className="btn-primary flex items-center gap-2 shrink-0"
+          >
+            <Download size={16} /> {exportProgress ? 'Generating PDF...' : 'Download PDF'}
           </button>
         </div>
+        {exportProgress && (
+          <div className="mb-4 space-y-1.5">
+            <div className="flex justify-between text-xs font-medium text-primary-700">
+              <span>{exportProgress.label}</span>
+              <span className="tabular-nums">{exportProgress.pct}%</span>
+            </div>
+            <div className="progress-bar h-2">
+              <div className="progress-fill bg-primary-600" style={{ width: `${exportProgress.pct}%` }} />
+            </div>
+          </div>
+        )}
 
         {/* Mobile cards */}
         <div className="sm:hidden divide-y divide-gray-100 max-h-96 overflow-y-auto">

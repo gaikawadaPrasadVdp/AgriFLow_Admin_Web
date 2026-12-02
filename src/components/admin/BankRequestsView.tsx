@@ -1,13 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
 import { useAuth } from '@/context/AuthContext';
 import { Search, Check, X, Landmark } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { TableSkeleton, PaginationBar, SortableTh } from '@/components/ui';
+import { TableSkeleton, PaginationBar, SortableTh, Tooltip } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function BankRequestsView() {
@@ -24,7 +24,16 @@ export default function BankRequestsView() {
 
   const isSuperAdmin = user?.role === 'super_admin';
 
-  const { data, isLoading: loading, isFetching, isError } = useQuery<any>({
+  useEffect(() => {
+    if (!reviewTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) setReviewTarget(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [reviewTarget, saving]);
+
+  const { data, isLoading: loading, isFetching, isError, refetch } = useQuery<any>({
     queryKey: ['bank-change-requests', page, pageSize, statusFilter, search, sort, order],
     queryFn: () => managerService.getBankRequestsPaginated({ page, page_size: pageSize, status: statusFilter, search, sort, order }),
     enabled: isSuperAdmin,
@@ -64,25 +73,16 @@ export default function BankRequestsView() {
     }
   };
 
-  const filtered = requests.filter((r: any) => {
-    const matchStatus = statusFilter === 'all' || r.status === statusFilter;
-    const q = search.toLowerCase();
-    const matchSearch =
-      !search ||
-      r.farmer_name?.toLowerCase().includes(q) ||
-      r.farmer_phone?.includes(search) ||
-      r.new_bank_name?.toLowerCase().includes(q) ||
-      r.new_ifsc_code?.toLowerCase().includes(q);
-    return matchStatus && matchSearch;
-  });
+  const filtered = requests;
 
   const badge = (s: string) =>
     ({ pending: 'badge-yellow', approved: 'badge-green', rejected: 'badge-red' }[s] || 'badge-gray');
 
   if (isError) {
     return (
-      <div className="glass-card p-8 text-center text-red-600">
+      <div className="glass-card p-8 text-center text-red-600 space-y-3">
         <p className="font-semibold">Failed to load bank change requests.</p>
+        <button type="button" onClick={() => refetch()} className="btn-primary text-sm">Retry</button>
       </div>
     );
   }
@@ -159,7 +159,12 @@ export default function BankRequestsView() {
               ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="text-center py-10 text-gray-400">
-                    No bank change requests found.
+                    <p>No bank change requests found.</p>
+                    {(search || statusFilter !== 'all') && (
+                      <button type="button" onClick={() => { setSearch(''); setStatusFilter('all'); resetPage(); }} className="mt-2 text-xs font-semibold text-primary-600 hover:underline">
+                        Clear filters
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -169,41 +174,49 @@ export default function BankRequestsView() {
                       <p className="font-semibold text-gray-800">{r.farmer_name || 'Farmer'}</p>
                       <p className="text-xs text-gray-400">{r.farmer_phone || ''}</p>
                     </td>
-                    <td className="font-medium text-gray-800">{r.new_bank_name || '-'}</td>
-                    <td className="font-mono text-xs">{r.new_account_number || '-'}</td>
+                    <td className="font-medium text-gray-800">{r.bank_name || r.new_bank_name || '-'}</td>
+                    <td className="font-mono text-xs">{r.account_number || r.new_account_number || '-'}</td>
                     <td className="text-xs">
-                      <p className="font-semibold text-gray-700">{r.new_ifsc_code || '-'}</p>
-                      {r.new_upi_id && <p className="text-gray-400">{r.new_upi_id}</p>}
+                      <p className="font-semibold text-gray-700">{r.ifsc_code || r.new_ifsc_code || '-'}</p>
+                      {(r.upi_id || r.new_upi_id) && <p className="text-gray-400">{r.upi_id || r.new_upi_id}</p>}
                     </td>
                     <td>
                       <span className={`badge ${badge(r.status)}`}>{r.status}</span>
                     </td>
                     <td className="text-xs text-gray-500">
-                      {r.created_at ? new Date(r.created_at).toLocaleDateString('en-IN') : '-'}
+                      {(r.requested_at || r.created_at)
+                        ? new Date(r.requested_at || r.created_at).toLocaleDateString('en-IN')
+                        : '-'}
                     </td>
                     <td>
                       {r.status === 'pending' ? (
                         <div className="flex gap-1.5">
-                          <button
-                            onClick={() => {
-                              setAdminNotes('');
-                              setReviewTarget({ item: r, approve: true });
-                            }}
-                            className="p-1.5 rounded-lg bg-green-100 text-green-700 hover:bg-green-200 transition-colors"
-                            title="Approve"
-                          >
-                            <Check size={15} />
-                          </button>
-                          <button
-                            onClick={() => {
-                              setAdminNotes('');
-                              setReviewTarget({ item: r, approve: false });
-                            }}
-                            className="p-1.5 rounded-lg bg-red-100 text-red-600 hover:bg-red-200 transition-colors"
-                            title="Reject"
-                          >
-                            <X size={15} />
-                          </button>
+                          <Tooltip content="Approve bank update" position="top">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAdminNotes('');
+                                setReviewTarget({ item: r, approve: true });
+                              }}
+                              aria-label={`Approve ${r.farmer_name || 'farmer'} bank update`}
+                              className="p-1.5 rounded-lg bg-green-100 text-green-700 hover:bg-green-200 transition-colors"
+                            >
+                              <Check size={15} />
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="Reject bank update" position="top">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAdminNotes('');
+                                setReviewTarget({ item: r, approve: false });
+                              }}
+                              aria-label={`Reject ${r.farmer_name || 'farmer'} bank update`}
+                              className="p-1.5 rounded-lg bg-red-100 text-red-600 hover:bg-red-200 transition-colors"
+                            >
+                              <X size={15} />
+                            </button>
+                          </Tooltip>
                         </div>
                       ) : (
                         <span className="text-xs text-gray-400">{r.admin_notes || 'Reviewed'}</span>
@@ -227,13 +240,13 @@ export default function BankRequestsView() {
       </div>
 
       {reviewTarget && (
-        <div className="modal-overlay" onClick={() => setReviewTarget(null)}>
-          <div className="modal-content max-w-md" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-overlay" onClick={() => !saving && setReviewTarget(null)}>
+          <div role="dialog" aria-modal="true" className="modal-content max-w-md" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">
                 {reviewTarget.approve ? 'Approve Bank Change' : 'Reject Bank Change'}
               </h3>
-              <button onClick={() => setReviewTarget(null)} className="btn-icon">
+              <button type="button" onClick={() => setReviewTarget(null)} aria-label="Close review modal" className="btn-icon">
                 <X size={18} />
               </button>
             </div>
@@ -245,11 +258,11 @@ export default function BankRequestsView() {
                     <strong>{reviewTarget.item.farmer_name}</strong>
                   </p>
                   <p>
-                    <span className="text-gray-500">Bank:</span> {reviewTarget.item.new_bank_name} (
-                    {reviewTarget.item.new_ifsc_code})
+                    <span className="text-gray-500">Bank:</span> {reviewTarget.item.bank_name || reviewTarget.item.new_bank_name || '-'} (
+                    {reviewTarget.item.ifsc_code || reviewTarget.item.new_ifsc_code || '-'})
                   </p>
                   <p>
-                    <span className="text-gray-500">Account:</span> {reviewTarget.item.new_account_number}
+                    <span className="text-gray-500">Account:</span> {reviewTarget.item.account_number || reviewTarget.item.new_account_number || '-'}
                   </p>
                 </div>
                 <div>

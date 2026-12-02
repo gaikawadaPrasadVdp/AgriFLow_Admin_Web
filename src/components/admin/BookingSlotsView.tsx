@@ -8,7 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { Search, X, Eye, Check, Truck, ClipboardCheck, CheckCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { kgToQuintals, quintalsToKg } from '@/utils/units';
-import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, Modal, PaginationBar, SortableTh, TableSkeleton, WorkflowStepper } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 const STATUS_META: Record<string, { key: string; badge: string }> = {
@@ -70,7 +70,7 @@ export default function BookingSlotsView() {
     const goodKg = quintalsToKg(parseFloat(inspectForm.good_qty) || 0);
     const badKg = quintalsToKg(parseFloat(inspectForm.bad_qty) || 0);
     if (goodKg < 0 || badKg < 0) return toast.error(t('quantities_cannot_be_negative', 'Quantities cannot be negative'));
-    if (Math.abs(goodKg + badKg - bookedKg) > 1) {
+    if (Math.abs(goodKg + badKg - bookedKg) > 0.01) {
       return toast.error(`Good + Bad must equal booked ${kgToQuintals(bookedKg, 2)} Qtl (${bookedKg} kg)`);
     }
     if (badKg > 0 && !inspectForm.rejection_reason.trim()) {
@@ -93,6 +93,7 @@ export default function BookingSlotsView() {
         await managerService.procureGrainBooking(
           {
             slot_id: inspectTarget.id,
+            warehouse_id: inspectTarget.warehouse_id,
             farmer_id: inspectTarget.farmer_id,
             grain_type: inspectTarget.grain_type,
             grade: inspectForm.grade,
@@ -112,6 +113,7 @@ export default function BookingSlotsView() {
       setSelectedSlot(null);
       queryClient.invalidateQueries({ queryKey: ['admin-booking-slots'] });
       queryClient.invalidateQueries({ queryKey: ['admin-grain-sales'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-warehouses'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
     } catch (err: any) {
       toast.error(err.message || t('inspection_failed', 'Inspection failed'));
@@ -318,17 +320,29 @@ export default function BookingSlotsView() {
       </div>
 
       {/* Slot Details Modal */}
-      {selectedSlot && (
-        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => setSelectedSlot(null)}>
-          <div className="modal-content max-w-lg w-full mx-3 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="font-bold text-gray-800 text-lg">{t('booking_details')}</h3>
-              <button onClick={() => setSelectedSlot(null)} className="btn-icon"><X size={18} /></button>
-            </div>
-            <div className="modal-body space-y-4">
+      <Modal isOpen={!!selectedSlot} onClose={() => setSelectedSlot(null)} title={t('booking_details')} maxWidth="lg">
+        {selectedSlot && (
+          <div className="space-y-4">
+              <WorkflowStepper
+                currentKey={selectedSlot.status}
+                steps={[
+                  { key: 'pending', label: 'Requested' },
+                  { key: 'confirmed', label: 'Confirmed' },
+                  { key: 'delivered', label: 'Delivered' },
+                  { key: 'inspected', label: 'Inspected' },
+                  { key: 'completed', label: 'Completed' },
+                ]}
+              />
               <div className="grid grid-cols-2 gap-4">
                 <div><p className="text-xs text-gray-500 uppercase">Booking ID</p><p className="font-medium">#{selectedSlot.id}</p></div>
-                <div><p className="text-xs text-gray-500 uppercase">Booked On</p><p className="font-medium">{new Date(selectedSlot.created_at).toLocaleString()}</p></div>
+                <div>
+                  <p className="text-xs text-gray-500 uppercase">Booked On</p>
+                  <p className="font-medium">
+                    {selectedSlot.created_at && !Number.isNaN(new Date(selectedSlot.created_at).getTime())
+                      ? new Date(selectedSlot.created_at).toLocaleString()
+                      : (selectedSlot.booking_date || '—')}
+                  </p>
+                </div>
                 <div><p className="text-xs text-gray-500 uppercase">Delivery Date</p><p className="font-medium">{selectedSlot.booking_date}</p></div>
                 {selectedSlot.start_time && <div><p className="text-xs text-gray-500 uppercase">Selected Slot</p><p className="font-medium text-primary-700">{selectedSlot.start_time} - {selectedSlot.end_time}</p></div>}
                 <div><p className="text-xs text-gray-500 uppercase">Farmer</p><p className="font-medium">{selectedSlot.farmer_name}</p></div>
@@ -365,20 +379,19 @@ export default function BookingSlotsView() {
                   </div>
                 ))}
               </div>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {inspectTarget && (
         <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => setInspectTarget(null)}>
-          <div className="modal-content max-w-md w-full mx-3" onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" className="modal-content max-w-md w-full mx-3" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div>
                 <h3 className="font-bold text-gray-800 text-lg">{t('crop_inspection', 'Crop Inspection')}</h3>
                 <p className="text-xs text-gray-500">{inspectTarget.farmer_name} · {inspectTarget.grain_type} ({kgToQuintals(inspectTarget.quantity_kg, 2)} Qtl booked)</p>
               </div>
-              <button onClick={() => setInspectTarget(null)} className="btn-icon"><X size={18} /></button>
+              <button onClick={() => setInspectTarget(null)} aria-label="Close inspection modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form onSubmit={handleInspectSubmit} noValidate className="modal-body space-y-4">
               <div className="grid grid-cols-2 gap-3">

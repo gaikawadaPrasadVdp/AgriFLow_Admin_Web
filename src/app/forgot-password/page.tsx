@@ -89,8 +89,14 @@ export default function ForgotPasswordPage() {
                     setPhone(clean);
                     if (phoneError) setPhoneError(null);
                   }}
+                  onPaste={e => {
+                    e.preventDefault();
+                    const clean = sanitizeMobileInput(e.clipboardData.getData('text'));
+                    setPhone(clean);
+                    validatePhone(clean);
+                  }}
                   onBlur={() => validatePhone(phone)}
-                  maxLength={10}
+                  maxLength={18}
                   inputMode="numeric"
                   className={`input-field ${phoneError ? 'border-red-400 ring-1 ring-red-200' : ''}`}
                   placeholder="Enter 10-digit mobile number"

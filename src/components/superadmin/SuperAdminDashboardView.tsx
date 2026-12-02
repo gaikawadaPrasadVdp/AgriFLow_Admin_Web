@@ -1,18 +1,19 @@
 'use client';
 
-import { DashboardSkeleton } from '@/components/ui';
+import { DashboardSkeleton, AnimatedNumber } from '@/components/ui';
+import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
 import { CACHE_TIMES } from '@/lib/queryConfig';
-import { Users, Shield, Activity, Map } from 'lucide-react';
+import { Users, Shield, Activity, Map, Landmark, FileText, Database, ArrowRight } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
-function StatCard({ icon, value, label, color }: { icon: React.ReactNode; value: any; label: string; color: string }) {
+function StatCard({ icon, value, label, color }: { icon: React.ReactNode; value: number; label: string; color: string }) {
   return (
-    <div className="glass-card p-5">
+    <div className="glass-card p-5 transition-shadow hover:shadow-md">
       <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 ${color}`}>{icon}</div>
-      <p className="text-2xl font-bold text-gray-800">{value}</p>
+      <p className="text-2xl font-bold text-gray-800 tabular-nums"><AnimatedNumber value={Number(value) || 0} /></p>
       <p className="text-sm text-gray-500">{label}</p>
     </div>
   );
@@ -50,7 +51,7 @@ export default function SuperAdminDashboardView() {
   }));
 
   return (
-    <div className="animate-fade-in">
+    <div className="animate-fade-in pb-8">
       <div className="flex justify-between items-end mb-8">
         <div><h1 className="text-3xl font-bold text-gray-900">{t("system_overview")}</h1><p className="text-gray-500 mt-1">{t("platform_stats_desc")}</p></div>
         <div className="bg-white px-4 py-2 rounded-xl border border-gray-200 shadow-sm"><p className="text-xs text-gray-500">{t("system_status")}</p><p className="text-sm font-bold text-green-500 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" /> All Systems Operational</p></div>
@@ -111,6 +112,37 @@ export default function SuperAdminDashboardView() {
               <p className="text-sm text-gray-400 text-center py-4">{t("no_data") || 'No managers found'}</p>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Super Admin Governance Quick Actions */}
+      <div className="mt-6 glass-card p-6">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-gray-800 font-bold text-base">Governance &amp; System Controls</h3>
+          <span className="text-xs text-gray-500">Super Admin Modules</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 scroll-snap-x">
+          {[
+            { href: '/admin/dashboard/managers', title: 'Manage Admins', desc: 'Provision & oversee regional managers', icon: <Shield size={18} className="text-primary-600" /> },
+            { href: '/admin/dashboard/op/bank-requests', title: 'Bank KYC Requests', desc: 'Verify farmer bank updates', icon: <Landmark size={18} className="text-amber-600" /> },
+            { href: '/admin/dashboard/op/event-logs', title: 'Audit Event Logs', desc: 'Inspect security & state audit trail', icon: <FileText size={18} className="text-blue-600" /> },
+            { href: '/admin/dashboard/cache', title: 'Query Cache', desc: 'Monitor & refresh cached datasets', icon: <Database size={18} className="text-purple-600" /> },
+          ].map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="group p-4 rounded-xl border border-gray-200/80 bg-white hover:border-primary-300 hover:bg-primary-50/40 transition-all flex items-start justify-between gap-3 scroll-snap-item focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            >
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 font-semibold text-sm text-gray-800 group-hover:text-primary-700">
+                  {item.icon}
+                  <span>{item.title}</span>
+                </div>
+                <p className="text-xs text-gray-500">{item.desc}</p>
+              </div>
+              <ArrowRight size={15} className="text-gray-400 group-hover:text-primary-600 group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
+            </Link>
+          ))}
         </div>
       </div>
     </div>

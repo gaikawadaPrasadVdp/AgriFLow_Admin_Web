@@ -10,3 +10,7 @@ export * from './Tabs';
 export * from './Alert';
 export * from './PaginationBar';
 export * from './SortableTh';
+export * from './ConfirmDialog';
+export * from './Tooltip';
+export * from './WorkflowStepper';
+export * from './AnimatedNumber';

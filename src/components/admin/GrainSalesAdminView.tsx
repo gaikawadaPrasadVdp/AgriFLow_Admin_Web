@@ -9,10 +9,10 @@ import { Wheat, Search, CheckCircle, X, Plus, ClipboardCheck, Edit2, IndianRupee
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
-import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, Modal, PaginationBar, SortableTh, TableSkeleton, WorkflowStepper } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
-const GRAIN_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane'];
+const GRAIN_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane', 'Turmeric', 'Chili'];
 
 export default function GrainSalesAdminView() {
   const { t } = useTranslation();
@@ -80,7 +80,15 @@ export default function GrainSalesAdminView() {
     const goodKg = quintalsToKg(parseFloat(reviewForm.good_qty) || 0);
     const badKg = quintalsToKg(parseFloat(reviewForm.bad_qty) || 0);
     if (goodKg < 0 || badKg < 0) return toast.error('Quantities cannot be negative');
-    if (reviewForm.approve && goodKg <= 0) return toast.error('Good quantity must be greater than 0 to approve');
+    if (reviewForm.approve) {
+      if (goodKg <= 0) return toast.error('Good quantity must be greater than 0 to approve');
+      const rawKg = Number(reviewTarget.raw_material_kg || 0);
+      if (rawKg > 0 && Math.abs((goodKg + badKg) - rawKg) > 0.01) {
+        return toast.error(
+          `Good + Bad quantity (${kgToQuintals(goodKg + badKg, 2)} Q) must equal raw intake (${kgToQuintals(rawKg, 2)} Q)`
+        );
+      }
+    }
     if (!reviewForm.approve && !reviewForm.rejection_reason.trim()) {
       return toast.error('Please enter a rejection reason');
     }
@@ -201,14 +209,7 @@ export default function GrainSalesAdminView() {
     }
   };
 
-  const filtered = sales.filter((s: any) => {
-    const matchFilter = filter === 'all' || s.status === filter;
-    const matchSearch = !search ||
-      s.farmer_name?.toLowerCase().includes(search.toLowerCase()) ||
-      s.farmer_phone?.includes(search) ||
-      s.grain_type?.toLowerCase().includes(search.toLowerCase());
-    return matchFilter && matchSearch;
-  });
+  const filtered = sales;
 
   const statusBadge = (s: string) => (
     {
@@ -247,9 +248,9 @@ export default function GrainSalesAdminView() {
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
           <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder={t("search_farmer_grain")} className="input-field pl-10" />
         </div>
-        <div className="tab-nav mb-0 flex-shrink-0 overflow-x-auto">
+        <div className="tab-nav scroll-snap-x mb-0 flex-shrink-0 overflow-x-auto">
           {statusTabs.map(s => (
-            <button key={s} className={`tab-btn capitalize ${filter === s ? 'active' : ''}`} onClick={() => { setFilter(s); resetPage(); }}>
+            <button key={s} className={`tab-btn scroll-snap-item capitalize ${filter === s ? 'active' : ''}`} onClick={() => { setFilter(s); resetPage(); }}>
               {s}
               {statusCounts[s] > 0 && (
                 <span className={`ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${filter === s ? 'bg-white/30 text-white' : 'bg-gray-200 text-gray-600'}`}>
@@ -267,7 +268,14 @@ export default function GrainSalesAdminView() {
           {loading ? (
             <ListSkeleton rows={4} />
           ) : filtered.length === 0 ? (
-            <p className="text-center py-10 text-gray-400">No procurements found.</p>
+            <div className="text-center py-10 text-gray-400 space-y-2">
+              <p>No procurements found.</p>
+              {(search || filter !== 'all') && (
+                <button type="button" onClick={() => { setSearch(''); setFilter('all'); resetPage(); }} className="text-xs font-semibold text-primary-600 hover:underline">
+                  Clear filters
+                </button>
+              )}
+            </div>
           ) : filtered.map((s: any) => (
             <div key={s.id} onClick={() => setSelectedSale(s)} className="w-full text-left px-4 py-3 hover:bg-gray-50 cursor-pointer space-y-2">
               <div className="flex justify-between items-start">
@@ -288,14 +296,14 @@ export default function GrainSalesAdminView() {
                   </button>
                 )}
                 {(s.status === 'received' || s.status === 'approved') && (
-                  <>
-                    <button onClick={() => openYieldModal(s)} className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 flex items-center gap-1">
-                      <Edit2 size={12} /> {t('edit_yield', 'Edit Yield')}
-                    </button>
-                    <button onClick={() => openPayModal(s)} className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-green-600 text-white hover:bg-green-700 flex items-center gap-1">
-                      <IndianRupee size={12} /> {t('pay_farmer', 'Pay Farmer')}
-                    </button>
-                  </>
+                  <button onClick={() => openYieldModal(s)} className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 flex items-center gap-1">
+                    <Edit2 size={12} /> {t('edit_yield', 'Edit Yield')}
+                  </button>
+                )}
+                {s.status === 'approved' && (
+                  <button onClick={() => openPayModal(s)} className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-green-600 text-white hover:bg-green-700 flex items-center gap-1">
+                    <IndianRupee size={12} /> {t('pay_farmer', 'Pay Farmer')}
+                  </button>
                 )}
               </div>
             </div>
@@ -315,7 +323,18 @@ export default function GrainSalesAdminView() {
             </tr></thead>
             <tbody>
               {loading ? <tr><td colSpan={7} className="p-0"><TableSkeleton rows={5} /></td></tr>
-                : filtered.length === 0 ? <tr><td colSpan={7} className="text-center py-10 text-gray-400">No procurements found.</td></tr>
+                : filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="text-center py-10 text-gray-400">
+                      <p>No procurements found.</p>
+                      {(search || filter !== 'all') && (
+                        <button type="button" onClick={() => { setSearch(''); setFilter('all'); resetPage(); }} className="mt-2 text-xs font-semibold text-primary-600 hover:underline">
+                          Clear filters
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
                   : filtered.map((s: any) => (
                     <tr key={s.id} onClick={() => setSelectedSale(s)} className="cursor-pointer hover:bg-gray-50 transition-colors">
                       <td>
@@ -343,14 +362,14 @@ export default function GrainSalesAdminView() {
                             </button>
                           )}
                           {(s.status === 'received' || s.status === 'approved') && (
-                            <>
-                              <button onClick={() => openYieldModal(s)} className="text-xs bg-amber-50 text-amber-700 hover:bg-amber-100 font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1">
-                                <Edit2 size={12} /> {t('edit_yield', 'Edit Yield')}
-                              </button>
-                              <button onClick={() => openPayModal(s)} className="text-xs bg-green-600 text-white hover:bg-green-700 font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1">
-                                <IndianRupee size={12} /> {t('pay_farmer', 'Pay')}
-                              </button>
-                            </>
+                            <button onClick={() => openYieldModal(s)} className="text-xs bg-amber-50 text-amber-700 hover:bg-amber-100 font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1">
+                              <Edit2 size={12} /> {t('edit_yield', 'Edit Yield')}
+                            </button>
+                          )}
+                          {s.status === 'approved' && (
+                            <button onClick={() => openPayModal(s)} className="text-xs bg-green-600 text-white hover:bg-green-700 font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1">
+                              <IndianRupee size={12} /> {t('pay_farmer', 'Pay')}
+                            </button>
                           )}
                           {s.status === 'paid' && (
                             <span className="text-xs text-blue-600 font-semibold bg-blue-50 px-2 py-1 rounded flex items-center gap-1">
@@ -453,13 +472,18 @@ export default function GrainSalesAdminView() {
         </div>
       )}
 
-      {selectedSale && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center px-4" onClick={() => setSelectedSale(null)}>
-          <div className="bg-white w-full max-w-md rounded-2xl p-5 space-y-4 max-h-[80vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-            <div className="flex justify-between items-center">
-              <h3 className="font-bold text-gray-800">Procurement Details</h3>
-              <button onClick={() => setSelectedSale(null)} className="btn-icon"><X size={18} /></button>
-            </div>
+      <Modal isOpen={!!selectedSale} onClose={() => setSelectedSale(null)} title="Procurement Details" maxWidth="md">
+        {selectedSale && (
+          <div className="space-y-4">
+            <WorkflowStepper
+              currentKey={selectedSale.status}
+              steps={[
+                { key: 'pending', label: 'Submitted' },
+                { key: 'received', label: 'Received' },
+                { key: 'approved', label: 'Approved' },
+                { key: 'paid', label: 'Paid' },
+              ]}
+            />
             {[
               ['Farmer', selectedSale.farmer_name],
               ['Farmer Phone', selectedSale.farmer_phone || '-'],
@@ -491,19 +515,19 @@ export default function GrainSalesAdminView() {
                 </button>
               )}
               {(selectedSale.status === 'received' || selectedSale.status === 'approved') && (
-                <>
-                  <button onClick={() => openYieldModal(selectedSale)} className="btn-ghost flex-1 text-sm py-2 border border-amber-200 text-amber-700">
-                    {t('edit_yield', 'Edit Yield')}
-                  </button>
-                  <button onClick={() => openPayModal(selectedSale)} className="flex-1 text-sm py-2 bg-green-600 hover:bg-green-700 text-white rounded-xl font-semibold">
-                    {t('pay_farmer', 'Pay Farmer')}
-                  </button>
-                </>
+                <button onClick={() => openYieldModal(selectedSale)} className="btn-ghost flex-1 text-sm py-2 border border-amber-200 text-amber-700">
+                  {t('edit_yield', 'Edit Yield')}
+                </button>
+              )}
+              {selectedSale.status === 'approved' && (
+                <button onClick={() => openPayModal(selectedSale)} className="flex-1 text-sm py-2 bg-green-600 hover:bg-green-700 text-white rounded-xl font-semibold">
+                  {t('pay_farmer', 'Pay Farmer')}
+                </button>
               )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {reviewTarget && (
         <div className="modal-overlay" onClick={() => setReviewTarget(null)}>
@@ -538,6 +562,24 @@ export default function GrainSalesAdminView() {
                     onChange={e => setReviewForm(f => ({ ...f, bad_qty: e.target.value }))} className="input-field" required />
                 </div>
               </div>
+              {reviewForm.approve && (
+                <div className="rounded-xl bg-primary-50/70 border border-primary-200/70 p-3 text-xs space-y-1 tabular-nums">
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">Entered Split Total</span>
+                    <span className="font-semibold text-gray-800">
+                      {((parseFloat(reviewForm.good_qty) || 0) + (parseFloat(reviewForm.bad_qty) || 0)).toFixed(2)} / {kgToQuintals(reviewTarget.raw_material_kg || 0, 2)} Qtl
+                    </span>
+                  </div>
+                  {(reviewTarget.price_per_kg || reviewTarget.offered_price_per_kg) && (
+                    <div className="flex justify-between">
+                      <span className="text-gray-600">Estimated Payout</span>
+                      <span className="font-bold text-green-700">
+                        ₹{Math.round(quintalsToKg(parseFloat(reviewForm.good_qty) || 0) * Number(reviewTarget.price_per_kg || reviewTarget.offered_price_per_kg || 0)).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
               {(!reviewForm.approve || parseFloat(reviewForm.bad_qty) > 0) && (
                 <div>
                   <label className="label">{reviewForm.approve ? 'Rejection / Deduction Note' : 'Rejection Reason *'}</label>
@@ -601,6 +643,20 @@ export default function GrainSalesAdminView() {
               <button onClick={() => setPayTarget(null)} className="btn-icon"><X size={18} /></button>
             </div>
             <form onSubmit={handlePaySubmit} noValidate className="modal-body space-y-4">
+              <div className="rounded-xl bg-green-50 border border-green-200/80 p-3.5 text-xs space-y-1.5 tabular-nums">
+                <div className="flex justify-between">
+                  <span className="text-gray-600">Farmer</span>
+                  <span className="font-semibold text-gray-800">{payTarget.farmer_name}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">Approved Quantity</span>
+                  <span className="font-semibold text-gray-800">{kgToQuintals(payTarget.good_material_kg || payTarget.raw_material_kg, 2)} Quintals ({payTarget.grain_type})</span>
+                </div>
+                <div className="flex justify-between border-t border-green-200/70 pt-1.5">
+                  <span className="font-semibold text-green-800">Total Payout</span>
+                  <span className="font-bold text-sm text-green-700">₹{(payTarget.total_amount || 0).toLocaleString('en-IN')}</span>
+                </div>
+              </div>
               <div>
                 <label className="label">Payment / UPI Reference (Optional)</label>
                 <input value={payRef} onChange={e => setPayRef(e.target.value)} className="input-field" placeholder="e.g. UTR-98234123 or Cash voucher" />

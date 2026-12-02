@@ -22,16 +22,7 @@ export default function CropCyclesView() {
   const crops = data?.items || [];
   const pagination = data?.pagination || { page, page_size: pageSize, total: crops.length, total_pages: 1 };
 
-  const filtered = crops.filter((c: any) => {
-    const matchStatus = statusFilter === 'all' || c.status === statusFilter;
-    const q = search.toLowerCase();
-    const matchSearch =
-      !search ||
-      c.crop_type?.toLowerCase().includes(q) ||
-      c.farmer_name?.toLowerCase().includes(q) ||
-      c.farmer_phone?.includes(search);
-    return matchStatus && matchSearch;
-  });
+  const filtered = crops;
 
   const badge = (s: string) =>
     ({
@@ -95,7 +86,7 @@ export default function CropCyclesView() {
                 <SortableTh label="Sowing Date" column="sowing_date" currentSort={sort} currentOrder={order} onSort={toggleSort} />
                 <th>Expected Harvest</th>
                 <SortableTh label="Status" column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-                <th>Notes</th>
+                <th>Current Month</th>
               </tr>
             </thead>
             <tbody>
@@ -108,7 +99,16 @@ export default function CropCyclesView() {
               ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="text-center py-10 text-gray-400">
-                    No crop cycles found.
+                    <p>No crop cycles found.</p>
+                    {(search || statusFilter !== 'all') && (
+                      <button
+                        type="button"
+                        onClick={() => { setSearch(''); setStatusFilter('all'); resetPage(); }}
+                        className="mt-2 text-xs font-semibold text-primary-600 hover:underline"
+                      >
+                        Clear filters
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -119,20 +119,35 @@ export default function CropCyclesView() {
                       <p className="text-xs text-gray-400">{c.farmer_phone || ''}</p>
                     </td>
                     <td className="font-semibold text-primary-700">{c.crop_type}</td>
-                    <td>{c.acres} ac</td>
+                    <td className="tabular-nums">{c.acres} ac</td>
                     <td className="text-xs text-gray-600">
                       {c.sowing_date ? new Date(c.sowing_date).toLocaleDateString('en-IN') : '-'}
                     </td>
                     <td className="text-xs text-gray-600">
-                      {c.expected_harvest_date
-                        ? new Date(c.expected_harvest_date).toLocaleDateString('en-IN')
+                      {(c.harvest_date || c.expected_harvest_date)
+                        ? new Date(c.harvest_date || c.expected_harvest_date).toLocaleDateString('en-IN')
                         : '-'}
                     </td>
                     <td>
                       <span className={`badge ${badge(c.status)}`}>{c.status}</span>
                     </td>
-                    <td className="text-xs text-gray-500 max-w-[180px] truncate">
-                      {c.farmer_comment || '-'}
+                    <td className="text-xs text-gray-600 min-w-[130px]">
+                      {c.current_month ? (
+                        <div className="space-y-1">
+                          <div className="flex justify-between text-[11px] font-semibold">
+                            <span>Month {c.current_month}/6</span>
+                            <span className="text-gray-400">{Math.min(100, Math.round((Number(c.current_month) / 6) * 100))}%</span>
+                          </div>
+                          <div className="progress-bar h-1.5">
+                            <div
+                              className="progress-fill bg-primary-600"
+                              style={{ width: `${Math.min(100, Math.round((Number(c.current_month) / 6) * 100))}%` }}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        c.farmer_comment || '-'
+                      )}
                     </td>
                   </tr>
                 ))

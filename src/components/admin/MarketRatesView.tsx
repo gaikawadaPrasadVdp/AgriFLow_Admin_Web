@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
@@ -8,10 +8,10 @@ import marketService from '@/services/marketService';
 import { CACHE_TIMES } from '@/lib/queryConfig';
 import { TrendingUp, Plus, X, CheckCircle, Edit, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { GridSkeleton, PaginationBar } from '@/components/ui';
+import { GridSkeleton, PaginationBar, Tooltip } from '@/components/ui';
 import { usePagination, paginateArray } from '@/hooks/usePagination';
 
-const CROP_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane'];
+const CROP_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane', 'Turmeric', 'Chili'];
 const GRADES = ['A', 'B', 'C'] as const;
 
 export default function MarketRatesView() {
@@ -25,7 +25,16 @@ export default function MarketRatesView() {
   const [form, setForm] = useState({ id: null as string | null, crop_type: 'Rice', grade: 'A', price_per_kg: '' });
   const [bulkPrices, setBulkPrices] = useState({ A: '', B: '', C: '' });
 
-  const { data: rates = [], isLoading: loading } = useQuery<any[]>({
+  useEffect(() => {
+    if (!showModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) setShowModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showModal, saving]);
+
+  const { data: rates = [], isLoading: loading, isError, refetch } = useQuery<any[]>({
     queryKey: ['admin-market-rates'],
     queryFn: () => marketService.getRates(),
     ...CACHE_TIMES.LONG
@@ -56,9 +65,14 @@ export default function MarketRatesView() {
         toast.success(t('rate_updated'));
       } else {
         const entries = GRADES.filter(g => bulkPrices[g] !== '');
-        await Promise.all(entries.map(g =>
-          marketService.setRate({ crop_type: form.crop_type, grade: g, price_per_kg: parseFloat(bulkPrices[g]), effective_date: today }, user?.id)
-        ));
+        await marketService.setRatesBulk(
+          entries.map(g => ({
+            crop_type: form.crop_type,
+            grade: g,
+            price_per_kg: parseFloat(bulkPrices[g]),
+            effective_date: today,
+          }))
+        );
         toast.success(t('rate_added'));
       }
       setShowModal(false);
@@ -77,6 +91,15 @@ export default function MarketRatesView() {
     }
     return order === 'asc' ? cropA.localeCompare(cropB) : cropB.localeCompare(cropA);
   });
+
+  if (isError) {
+    return (
+      <div className="glass-card p-8 text-center text-red-600 space-y-3">
+        <p className="font-semibold">Failed to load market rates. Please try again.</p>
+        <button type="button" onClick={() => refetch()} className="btn-primary text-sm">Retry</button>
+      </div>
+    );
+  }
 
   return (
     <div className="animate-fade-in">
@@ -110,7 +133,16 @@ export default function MarketRatesView() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
         {loading ? <GridSkeleton count={6} />
-          : sortedGroups.length === 0 ? <p className="col-span-full text-center py-10 text-gray-400">{t("no_rates_configured")}</p>
+          : sortedGroups.length === 0 ? (
+            <div className="col-span-full text-center py-10 text-gray-400 space-y-2">
+              <p>{t("no_rates_configured")}</p>
+              {search && (
+                <button type="button" onClick={() => { setSearch(''); resetPage(); }} className="text-xs font-semibold text-primary-600 hover:underline">
+                  Clear search
+                </button>
+              )}
+            </div>
+          )
             : paginateArray(sortedGroups, page, pageSize).items.map(([crop, cropRates]: [string, any]) => (
               <div key={crop} className="glass-card overflow-hidden">
                 <div className="p-4 bg-gradient-to-r from-primary-50 to-white border-b border-gray-100 flex items-center gap-3">
@@ -127,7 +159,9 @@ export default function MarketRatesView() {
                         <span className="font-bold text-gray-800">₹{r.price_per_kg}<span className="text-xs text-gray-500 font-normal">/kg</span></span>
                         {user?.role === 'super_admin' && (
                           <div className="flex items-center gap-1">
-                            <button onClick={() => openEdit(r)} className="p-1.5 rounded bg-white border border-gray-200 text-gray-500 hover:text-primary-600 hover:border-primary-200 shadow-sm transition-all"><Edit size={14} /></button>
+                            <Tooltip content={t('edit_rate', 'Edit rate')} position="top">
+                              <button type="button" onClick={() => openEdit(r)} aria-label={`Edit ${crop} Grade ${r.grade} rate`} className="p-1.5 rounded bg-white border border-gray-200 text-gray-500 hover:text-primary-600 hover:border-primary-200 shadow-sm transition-all"><Edit size={14} /></button>
+                            </Tooltip>
                           </div>
                         )}
                       </div>
@@ -157,14 +191,14 @@ export default function MarketRatesView() {
       })()}
 
       {showModal && (
-        <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" onClick={() => !saving && setShowModal(false)}>
+          <div role="dialog" aria-modal="true" className="modal-content" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center"><TrendingUp size={20} className="text-primary-600" /></div>
                 <div><h3 className="font-bold text-gray-800">{form.id ? t('edit_rate') : t('set_new_rate')}</h3></div>
               </div>
-              <button onClick={() => setShowModal(false)} className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => setShowModal(false)} aria-label="Close market rate modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form id="market-rate-form" onSubmit={handleSubmit} noValidate className="modal-body space-y-4">
               <div>

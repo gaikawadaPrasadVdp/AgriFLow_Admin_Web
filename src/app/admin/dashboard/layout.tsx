@@ -12,6 +12,8 @@ import {
 import NotificationCenter from '@/components/shared/NotificationCenter';
 import LiveMarketRatesWidget from '@/components/shared/LiveMarketRatesWidget';
 import LoadingSpinner from '@/components/shared/LoadingSpinner';
+import BreadcrumbBar from '@/components/shared/BreadcrumbBar';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { BRAND_NAME } from '@/utils/brandLogo';
 
 const LANGUAGES = [
@@ -35,6 +37,20 @@ export default function SuperAdminDashboardLayout({
     return true;
   });
   const [showLang, setShowLang] = useState(false);
+  const touchStartX = React.useRef<number | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowLang(false);
+        if (typeof window !== 'undefined' && window.innerWidth < 768) {
+          setSidebarOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     if (!loading) {
@@ -46,12 +62,28 @@ export default function SuperAdminDashboardLayout({
     }
   }, [user, loading, router]);
 
-  // Auto-close sidebar on mobile when navigating
+  // Auto-close sidebar on mobile when navigating, and sync open state across viewport resize
   useEffect(() => {
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
       setSidebarOpen(false);
     }
   }, [pathname]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let wasMobile = window.innerWidth < 768;
+    const onResize = () => {
+      const isMobile = window.innerWidth < 768;
+      if (wasMobile && !isMobile) {
+        setSidebarOpen(true);
+      } else if (!wasMobile && isMobile) {
+        setSidebarOpen(false);
+      }
+      wasMobile = isMobile;
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const navItems = [
     // Super Admin Section
@@ -116,9 +148,21 @@ export default function SuperAdminDashboardLayout({
       )}
 
       {/* Sidebar */}
-      <aside className={`
+      <aside
+        aria-label="Admin sidebar navigation"
+        onTouchStart={(e) => { touchStartX.current = e.touches[0]?.clientX ?? null; }}
+        onTouchEnd={(e) => {
+          if (touchStartX.current !== null && e.changedTouches[0]) {
+            const dx = e.changedTouches[0].clientX - touchStartX.current;
+            if (dx < -60 && typeof window !== 'undefined' && window.innerWidth < 768) {
+              setSidebarOpen(false);
+            }
+          }
+          touchStartX.current = null;
+        }}
+        className={`
         flex flex-col fixed md:relative z-50 md:z-auto h-full flex-shrink-0 overflow-hidden transition-all duration-300
-        ${sidebarOpen ? 'w-64' : 'w-0'}
+        ${sidebarOpen ? 'w-64 translate-x-0' : 'w-0 -translate-x-full md:translate-x-0'}
       `}>
         <div className="w-64 h-full bg-gradient-to-b from-primary-800 to-primary-950 flex flex-col shadow-xl">
           <div className="p-5 border-b border-white/10">
@@ -148,7 +192,7 @@ export default function SuperAdminDashboardLayout({
               if (item.type === 'header') {
                 return (
                   <div key={idx} className="pt-4 pb-1.5 px-3 first:pt-1">
-                    <p className="text-[10px] uppercase tracking-wider text-white/40 font-bold">{item.label}</p>
+                    <p className="text-[10px] uppercase tracking-wider text-white/65 font-bold">{item.label}</p>
                   </div>
                 );
               }
@@ -179,9 +223,17 @@ export default function SuperAdminDashboardLayout({
 
       <div className="flex-1 flex flex-col overflow-hidden min-w-0 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
         <header className="bg-white border-b border-gray-200 px-4 sm:px-6 py-3 flex items-center gap-3 shadow-sm z-30 flex-shrink-0">
-          <button onClick={() => setSidebarOpen(v => !v)} className="btn-icon flex-shrink-0 flex">
-            {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
+          <Tooltip content={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'} position="bottom">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(v => !v)}
+              aria-label={sidebarOpen ? 'Collapse sidebar navigation' : 'Expand sidebar navigation'}
+              aria-expanded={sidebarOpen}
+              className="btn-icon flex-shrink-0 flex"
+            >
+              {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+          </Tooltip>
           
           {/* Mobile Logo */}
           <div className="md:hidden flex items-center gap-2 flex-1 min-w-0">
@@ -192,13 +244,21 @@ export default function SuperAdminDashboardLayout({
           </div>
 
           <div className="flex-1 min-w-0 hidden sm:block">
-            <span className="text-gray-600 text-sm font-medium truncate">Super Admin Control Panel</span>
+            <BreadcrumbBar pathname={pathname} roleLabel="Super Admin" rootHref="/admin/dashboard" />
           </div>
           <div className="flex items-center gap-2 ml-auto flex-shrink-0">
             <div className="relative">
-              <button onClick={() => setShowLang(v => !v)} className="btn-icon flex items-center gap-1">
-                <Globe size={18} />
-              </button>
+              <Tooltip content="Switch language" position="bottom">
+                <button
+                  type="button"
+                  onClick={() => setShowLang(v => !v)}
+                  aria-label="Change language"
+                  aria-expanded={showLang}
+                  className="btn-icon flex items-center gap-1"
+                >
+                  <Globe size={18} />
+                </button>
+              </Tooltip>
               {showLang && (
                 <div className="absolute right-0 top-10 bg-white rounded-xl shadow-lg border border-gray-100 py-2 w-40 z-50">
                   {LANGUAGES.map(l => (
@@ -221,7 +281,7 @@ export default function SuperAdminDashboardLayout({
             </div>
           </div>
         </header>
-        <main className="flex-1 overflow-y-auto p-3 sm:p-6 relative">
+        <main className="flex-1 overflow-y-auto p-3 sm:p-6 pb-24 relative">
           {children}
         </main>
       </div>

@@ -10,7 +10,7 @@ import { Search, Eye, Check, X, UserPlus, Trash2, Edit2, FileText, Upload, Exter
 import toast from 'react-hot-toast';
 import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
-import { ListSkeleton, PaginationBar, Skeleton, SortableTh, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, PaginationBar, Skeleton, SortableTh, TableSkeleton, ConfirmDialog, Tooltip } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function FarmersDirectoryView() {
@@ -34,6 +34,10 @@ export default function FarmersDirectoryView() {
   const [docType, setDocType] = useState<'aadhaar' | 'passbook' | 'land' | 'avatar'>('aadhaar');
   const [docFile, setDocFile] = useState<File | null>(null);
   const [docUploading, setDocUploading] = useState(false);
+  const [docProgress, setDocProgress] = useState<{ pct: number; label: string } | null>(null);
+  const [confirmFarmerAction, setConfirmFarmerAction] = useState<{ farmer: any; mode: 'reject' | 'delete' } | null>(null);
+  const [confirmingFarmer, setConfirmingFarmer] = useState(false);
+  const [editErrors, setEditErrors] = useState<Record<string, string | null>>({});
 
   const handleUploadDoc = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,8 +51,11 @@ export default function FarmersDirectoryView() {
       return;
     }
     setDocUploading(true);
+    setDocProgress({ pct: 30, label: 'Validating document...' });
     try {
+      setDocProgress({ pct: 65, label: 'Uploading KYC file securely...' });
       await adminService.uploadFarmerDocument(selected, docType, docFile);
+      setDocProgress({ pct: 95, label: 'Syncing verified record...' });
       toast.success('KYC document uploaded');
       setDocFile(null);
       const docs = await adminService.getFarmerDocuments(selected);
@@ -57,10 +64,12 @@ export default function FarmersDirectoryView() {
       toast.error(err?.message || 'Document upload failed');
     } finally {
       setDocUploading(false);
+      setDocProgress(null);
     }
   };
 
   const openEditModal = (farmer: any) => {
+    setEditErrors({});
     setEditTarget(farmer);
     setEditForm({
       name: farmer.name || '',
@@ -75,21 +84,33 @@ export default function FarmersDirectoryView() {
     });
   };
 
+  const validateEditField = (field: string, value: string) => {
+    let err: string | null = null;
+    if (field === 'name') err = validators.name(value);
+    if (field === 'phone') err = validators.phone(sanitizeMobileInput(value));
+    if (field === 'email') err = validators.email(value.trim());
+    if (field === 'acres_of_land' && value !== '') {
+      const n = parseFloat(value);
+      if (isNaN(n) || n < 0) err = 'Acres of land must be 0 or greater';
+    }
+    setEditErrors(prev => ({ ...prev, [field]: err }));
+    return err;
+  };
+
   const handleEditFarmer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editTarget) return;
-    const nameErr = validators.name(editForm.name);
-    if (nameErr) return toast.error(nameErr);
-    const phoneErr = validators.phone(sanitizeMobileInput(editForm.phone));
-    if (phoneErr) return toast.error(phoneErr);
-    const emailErr = validators.email(editForm.email.trim());
-    if (emailErr) return toast.error(emailErr);
-    if (editForm.acres_of_land !== '' && (isNaN(parseFloat(editForm.acres_of_land)) || parseFloat(editForm.acres_of_land) < 0)) {
-      return toast.error('Acres of land must be 0 or greater');
+    const cleanPhone = sanitizeMobileInput(editForm.phone);
+    const nameErr = validateEditField('name', editForm.name);
+    const phoneErr = validateEditField('phone', cleanPhone);
+    const emailErr = validateEditField('email', editForm.email);
+    const acresErr = validateEditField('acres_of_land', editForm.acres_of_land);
+    if (nameErr || phoneErr || emailErr || acresErr) {
+      return toast.error(nameErr || phoneErr || emailErr || acresErr || 'Please fix highlighted fields');
     }
     setEditSaving(true);
     try {
-      await adminService.updateFarmer(editTarget.id, editForm);
+      await adminService.updateFarmer(editTarget.id, { ...editForm, name: editForm.name.trim(), phone: cleanPhone, email: editForm.email.trim() });
       toast.success('Farmer profile updated successfully!');
       setEditTarget(null);
       queryClient.invalidateQueries({ queryKey: ['admin-farmers'] });
@@ -186,18 +207,39 @@ export default function FarmersDirectoryView() {
     } catch (err: any) { toast.error(err.message || t('action_failed')); }
   };
 
-  const handleDelete = async (farmer: any, e: React.MouseEvent) => {
+  const handleDelete = (farmer: any, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!window.confirm('Reject this farmer account? The farmer will no longer be able to sign in.')) return;
-    try {
-      await adminService.deleteFarmer(farmer.id, user?.id, user?.name, farmer.profileId);
-      toast.success('Farmer rejected' , {
-        style: {color: 'black', background: 'red' }
+    setConfirmFarmerAction({ farmer, mode: 'delete' });
+  };
 
-      });
+  const executeConfirmFarmerAction = async () => {
+    if (!confirmFarmerAction) return;
+    const { farmer, mode } = confirmFarmerAction;
+    setConfirmingFarmer(true);
+    try {
+      if (mode === 'delete') {
+        await adminService.deleteFarmer(farmer.id, user?.id, user?.name, farmer.profileId);
+        toast.success('Farmer account rejected');
+        if (selected === farmer.id) { setSelected(null); setDetail(null); }
+      } else {
+        await managerService.approveFarmer(farmer.id, 'rejected', null, user?.id);
+        toast.success(t('farmer') + ' rejected');
+        if (selected === farmer.id) {
+          setDetail((d: any) => {
+            if (!d) return d;
+            const farmerObj = d.farmer || d;
+            return { ...d, farmer: { ...farmerObj, status: 'rejected' } };
+          });
+        }
+      }
+      setConfirmFarmerAction(null);
       queryClient.invalidateQueries({ queryKey: ['admin-farmers'] });
-      if (selected === farmer.id) { setSelected(null); setDetail(null); }
-    } catch (err: any) { toast.error(err.message || 'Action failed'); }
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+    } catch (err: any) {
+      toast.error(err?.message || 'Action failed');
+    } finally {
+      setConfirmingFarmer(false);
+    }
   };
 
   const handleRegisterFarmer = async (e: React.FormEvent) => {
@@ -323,18 +365,30 @@ export default function FarmersDirectoryView() {
                           <div className="flex gap-1">
                             {f.status === 'pending' && (
                               <>
-                                <button onClick={e => { e.stopPropagation(); handleAction(f.id, 'active'); }}
-                                  className="p-1.5 rounded-lg bg-green-100 text-green-600 hover:bg-green-200 transition-colors" title={t('approve')}>
-                                  <Check size={14} />
-                                </button>
-                                <button onClick={e => { e.stopPropagation(); handleAction(f.id, 'rejected'); }}
-                                  className="p-1.5 rounded-lg bg-red-100 text-red-500 hover:bg-red-200 transition-colors" title={t('reject')}>
-                                  <X size={14} />
-                                </button>
+                                <Tooltip content={t('approve')}>
+                                  <button type="button" onClick={e => { e.stopPropagation(); handleAction(f.id, 'active'); }}
+                                    aria-label={`Approve ${f.name}`}
+                                    className="p-1.5 rounded-lg bg-green-100 text-green-600 hover:bg-green-200 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500">
+                                    <Check size={14} />
+                                  </button>
+                                </Tooltip>
+                                <Tooltip content={t('reject')}>
+                                  <button type="button" onClick={e => { e.stopPropagation(); setConfirmFarmerAction({ farmer: f, mode: 'reject' }); }}
+                                    aria-label={`Reject ${f.name}`}
+                                    className="p-1.5 rounded-lg bg-red-100 text-red-500 hover:bg-red-200 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500">
+                                    <X size={14} />
+                                  </button>
+                                </Tooltip>
                               </>
                             )}
-                            <button onClick={e => { e.stopPropagation(); setSelected(f.id); loadDetail(f.id); }} className="p-1.5 rounded-lg bg-gray-100 text-gray-500 hover:bg-gray-200"><Eye size={14} /></button>
-                            {isSuperAdmin && <button onClick={e => handleDelete(f, e)} className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100 transition-colors" title="Delete farmer"><Trash2 size={14} /></button>}
+                            <Tooltip content="View profile">
+                              <button type="button" onClick={e => { e.stopPropagation(); setSelected(f.id); loadDetail(f.id); }} aria-label={`View ${f.name}`} className="p-1.5 rounded-lg bg-gray-100 text-gray-500 hover:bg-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><Eye size={14} /></button>
+                            </Tooltip>
+                            {isSuperAdmin && (
+                              <Tooltip content="Reject & disable account">
+                                <button type="button" onClick={e => handleDelete(f, e)} aria-label={`Reject account ${f.name}`} className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"><Trash2 size={14} /></button>
+                              </Tooltip>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -399,8 +453,8 @@ export default function FarmersDirectoryView() {
 
                         {farmer.status === 'pending' && (
                           <div className="flex gap-2">
-                            <button onClick={() => handleAction(farmer.id, 'active')} className="btn-primary flex-1 py-2 text-xs flex items-center justify-center gap-1"><Check size={14} />{t("approve")}</button>
-                            <button onClick={() => handleAction(farmer.id, 'rejected')} className="btn-danger flex-1 py-2 text-xs flex items-center justify-center gap-1"><X size={14} />{t("reject")}</button>
+                            <button type="button" onClick={() => handleAction(farmer.id, 'active')} className="btn-primary flex-1 py-2 text-xs flex items-center justify-center gap-1"><Check size={14} />{t("approve")}</button>
+                            <button type="button" onClick={() => setConfirmFarmerAction({ farmer, mode: 'reject' })} className="btn-danger flex-1 py-2 text-xs flex items-center justify-center gap-1"><X size={14} />{t("reject")}</button>
                           </div>
                         )}
 
@@ -504,6 +558,17 @@ export default function FarmersDirectoryView() {
                                 onChange={e => setDocFile(e.target.files?.[0] || null)}
                                 className="block w-full text-[11px] text-gray-500 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100"
                               />
+                              {docProgress && (
+                                <div className="space-y-1 pt-1">
+                                  <div className="flex justify-between text-[10px] font-medium text-primary-700">
+                                    <span>{docProgress.label}</span>
+                                    <span>{docProgress.pct}%</span>
+                                  </div>
+                                  <div className="progress-bar h-1.5">
+                                    <div className="progress-fill bg-primary-600" style={{ width: `${docProgress.pct}%` }} />
+                                  </div>
+                                </div>
+                              )}
                             </form>
                           )}
                         </div>
@@ -561,7 +626,7 @@ export default function FarmersDirectoryView() {
                       onBlur={() => validateField('phone', registerForm.phone)}
                       className={`input-field ${fieldErrors.phone ? 'border-red-400 ring-1 ring-red-200' : ''}`}
                       placeholder="9876543210"
-                      maxLength={10}
+                      maxLength={18}
                       inputMode="numeric"
                       autoComplete="off"
                       required
@@ -622,16 +687,49 @@ export default function FarmersDirectoryView() {
               <div className="modal-body space-y-4">
                 <div>
                   <label className="label">Full Name *</label>
-                  <input value={editForm.name} onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))} className="input-field" required />
+                  <input
+                    value={editForm.name}
+                    onChange={e => { setEditForm(f => ({ ...f, name: e.target.value })); if (editErrors.name) validateEditField('name', e.target.value); }}
+                    onBlur={() => validateEditField('name', editForm.name)}
+                    className={`input-field ${editErrors.name ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    required
+                  />
+                  <FieldError error={editErrors.name} />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="label">Phone *</label>
-                    <input value={editForm.phone} onChange={e => setEditForm(f => ({ ...f, phone: sanitizeMobileInput(e.target.value) }))} maxLength={10} className="input-field" required />
+                    <input
+                      value={editForm.phone}
+                      onChange={e => {
+                        const clean = sanitizeMobileInput(e.target.value);
+                        setEditForm(f => ({ ...f, phone: clean }));
+                        if (editErrors.phone) validateEditField('phone', clean);
+                      }}
+                      onPaste={e => {
+                        e.preventDefault();
+                        const clean = sanitizeMobileInput(e.clipboardData.getData('text'));
+                        setEditForm(f => ({ ...f, phone: clean }));
+                        validateEditField('phone', clean);
+                      }}
+                      onBlur={() => validateEditField('phone', editForm.phone)}
+                      maxLength={18}
+                      inputMode="numeric"
+                      className={`input-field ${editErrors.phone ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                      required
+                    />
+                    <FieldError error={editErrors.phone} />
                   </div>
                   <div>
                     <label className="label">Email</label>
-                    <input type="email" value={editForm.email} onChange={e => setEditForm(f => ({ ...f, email: e.target.value }))} className="input-field" />
+                    <input
+                      type="email"
+                      value={editForm.email}
+                      onChange={e => { setEditForm(f => ({ ...f, email: e.target.value })); if (editErrors.email) validateEditField('email', e.target.value); }}
+                      onBlur={() => validateEditField('email', editForm.email)}
+                      className={`input-field ${editErrors.email ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    />
+                    <FieldError error={editErrors.email} />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
@@ -641,7 +739,16 @@ export default function FarmersDirectoryView() {
                   </div>
                   <div>
                     <label className="label">Acres of Land</label>
-                    <input type="number" step="0.01" min="0" value={editForm.acres_of_land} onChange={e => setEditForm(f => ({ ...f, acres_of_land: e.target.value }))} className="input-field" />
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={editForm.acres_of_land}
+                      onChange={e => { setEditForm(f => ({ ...f, acres_of_land: e.target.value })); if (editErrors.acres_of_land) validateEditField('acres_of_land', e.target.value); }}
+                      onBlur={() => validateEditField('acres_of_land', editForm.acres_of_land)}
+                      className={`input-field ${editErrors.acres_of_land ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    />
+                    <FieldError error={editErrors.acres_of_land} />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
@@ -675,6 +782,26 @@ export default function FarmersDirectoryView() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={!!confirmFarmerAction}
+        title={confirmFarmerAction?.mode === 'delete' ? 'Disable Farmer Account' : 'Reject Farmer Registration'}
+        description="Rejecting this farmer prevents portal sign-in. You can review status in the directory anytime."
+        confirmLabel="Reject Farmer"
+        variant="danger"
+        isLoading={confirmingFarmer}
+        previewItems={
+          confirmFarmerAction
+            ? [
+                { label: 'Farmer', value: confirmFarmerAction.farmer.name || '-' },
+                { label: 'Mobile', value: confirmFarmerAction.farmer.phone || '-' },
+                { label: 'Current Status', value: confirmFarmerAction.farmer.status || '-' },
+              ]
+            : undefined
+        }
+        onConfirm={executeConfirmFarmerAction}
+        onCancel={() => setConfirmFarmerAction(null)}
+      />
     </div>
   );
 }

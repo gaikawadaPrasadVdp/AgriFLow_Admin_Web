@@ -7,7 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { FileText, Search, Printer, CheckCircle, IndianRupee } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
-import { PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
+import { PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip, ListSkeleton } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 function escapeHtml(val: unknown): string {
@@ -26,9 +26,10 @@ export default function BillingView() {
   const [search, setSearch] = useState('');
   const [refFilter, setRefFilter] = useState('all');
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [confirmPayTx, setConfirmPayTx] = useState<any>(null);
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
-  const { data: txResult, isLoading: txLoading, isFetching } = useQuery<any>({
+  const { data: txResult, isLoading: txLoading, isFetching, isError, refetch } = useQuery<any>({
     queryKey: ['admin-billing-tx', page, pageSize, refFilter, search, sort, order],
     queryFn: () => ledgerService.getTransactionsPaginated({ page, page_size: pageSize, reference_type: refFilter, search, sort, order }),
     placeholderData: keepPreviousData,
@@ -47,11 +48,13 @@ export default function BillingView() {
     return { collected, paidOut, pendingCount };
   }, [transactions]);
 
-  const handleMarkPaid = async (txId: string) => {
-    setPayingId(txId);
+  const handleMarkPaid = async () => {
+    if (!confirmPayTx) return;
+    setPayingId(confirmPayTx.id);
     try {
-      await ledgerService.processPayment(txId, user?.id);
+      await ledgerService.processPayment(confirmPayTx.id, user?.id);
       toast.success('Payment marked completed');
+      setConfirmPayTx(null);
       queryClient.invalidateQueries({ queryKey: ['admin-billing-tx'] });
       queryClient.invalidateQueries({ queryKey: ['admin-transactions'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
@@ -161,6 +164,15 @@ export default function BillingView() {
     return matchType && matchSearch;
   });
 
+  if (isError) {
+    return (
+      <div className="glass-card p-8 text-center text-red-600 space-y-3">
+        <p className="font-semibold">Failed to load billing records and invoices.</p>
+        <button type="button" onClick={() => refetch()} className="btn-primary text-sm">Retry</button>
+      </div>
+    );
+  }
+
   return (
     <div className="animate-fade-in">
       <div className="page-header">
@@ -223,7 +235,70 @@ export default function BillingView() {
           </div>
         </div>
 
-        <div className="table-container max-h-[550px] overflow-y-auto">
+        {/* Mobile cards */}
+        <div className="sm:hidden divide-y divide-gray-100">
+          {txLoading ? (
+            <ListSkeleton rows={4} />
+          ) : filteredTx.length === 0 ? (
+            <div className="text-center py-8 text-gray-400 text-sm space-y-2">
+              <p>No billing transactions found.</p>
+              {(search || refFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => { setSearch(''); setRefFilter('all'); resetPage(); }}
+                  className="text-xs font-semibold text-primary-600 hover:underline"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+          ) : (
+            filteredTx.map((t: any) => {
+              const custName = t.farmer_name || t.description?.split(' - ')?.[1]?.split(' (')?.[0] || 'Farmer';
+              const inv = t.invoice_number || `INV-${String(t.id || '').slice(0, 8)}`;
+              return (
+                <div key={t.id} className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-gray-800 text-xs font-mono">{inv}</p>
+                      <p className="font-medium text-gray-700 text-sm">{custName}</p>
+                    </div>
+                    <span className={`badge ${t.status === 'completed' ? 'badge-green' : t.status === 'failed' ? 'badge-red' : 'badge-yellow'}`}>
+                      {t.status}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-gray-500">
+                    <span className="capitalize">{(t.reference_type || 'ledger').replace('_', ' ')} · {new Date(t.created_at).toLocaleDateString('en-IN')}</span>
+                    <span className={`font-bold text-sm tabular-nums ${t.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
+                      {t.direction === 'credit' ? '+' : '-'} ₹{parseFloat(t.amount || 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handlePrintInvoice(t)}
+                      className="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-primary-50 text-gray-700 text-xs font-medium flex items-center gap-1.5"
+                    >
+                      <Printer size={13} /> Print Invoice
+                    </button>
+                    {t.status === 'pending' && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmPayTx(t)}
+                        disabled={payingId === t.id}
+                        className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-xs font-semibold hover:bg-green-700 disabled:opacity-50"
+                      >
+                        Mark Paid
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="hidden sm:block table-container max-h-[550px] overflow-y-auto">
           <table className="data-table text-xs">
             <thead>
               <tr>
@@ -245,7 +320,16 @@ export default function BillingView() {
               ) : filteredTx.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="text-center py-8 text-gray-400">
-                    No billing transactions found.
+                    <p>No billing transactions found.</p>
+                    {(search || refFilter !== 'all') && (
+                      <button
+                        type="button"
+                        onClick={() => { setSearch(''); setRefFilter('all'); resetPage(); }}
+                        className="mt-2 text-xs font-semibold text-primary-600 hover:underline"
+                      >
+                        Clear filters
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -260,7 +344,7 @@ export default function BillingView() {
                         <p className="text-[10px] text-gray-400">{new Date(t.created_at).toLocaleDateString('en-IN')}</p>
                       </td>
                       <td className="capitalize text-gray-600">{(t.reference_type || 'ledger').replace('_', ' ')}</td>
-                      <td className={`font-semibold ${t.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
+                      <td className={`font-semibold tabular-nums ${t.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
                         {t.direction === 'credit' ? '+' : '-'} ₹{parseFloat(t.amount || 0).toLocaleString('en-IN')}
                       </td>
                       <td>
@@ -270,16 +354,20 @@ export default function BillingView() {
                       </td>
                       <td>
                         <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={() => handlePrintInvoice(t)}
-                            className="p-1.5 rounded-lg bg-gray-100 hover:bg-primary-50 text-gray-500 hover:text-primary-600 transition-all"
-                            title="Print Invoice"
-                          >
-                            <Printer size={13} />
-                          </button>
+                          <Tooltip content="Print invoice">
+                            <button
+                              type="button"
+                              onClick={() => handlePrintInvoice(t)}
+                              aria-label={`Print invoice ${inv}`}
+                              className="p-1.5 rounded-lg bg-gray-100 hover:bg-primary-50 text-gray-500 hover:text-primary-600 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                            >
+                              <Printer size={13} />
+                            </button>
+                          </Tooltip>
                           {t.status === 'pending' && (
                             <button
-                              onClick={() => handleMarkPaid(t.id)}
+                              type="button"
+                              onClick={() => setConfirmPayTx(t)}
                               disabled={payingId === t.id}
                               className="px-2 py-1 rounded-lg bg-green-600 text-white text-[11px] font-semibold hover:bg-green-700 disabled:opacity-50"
                             >
@@ -305,6 +393,26 @@ export default function BillingView() {
           isFetching={isFetching}
         />
       </div>
+
+      <ConfirmDialog
+        isOpen={!!confirmPayTx}
+        title="Confirm Payment Completion"
+        description="Mark this pending invoice transaction as completed? This updates the official ledger."
+        confirmLabel={`Mark Paid (₹${Number(confirmPayTx?.amount || 0).toLocaleString('en-IN')})`}
+        variant="primary"
+        isLoading={!!payingId}
+        previewItems={
+          confirmPayTx
+            ? [
+                { label: 'Invoice', value: confirmPayTx.invoice_number || String(confirmPayTx.id).slice(0, 8) },
+                { label: 'Farmer', value: confirmPayTx.farmer_name || 'Farmer' },
+                { label: 'Amount', value: `₹${Number(confirmPayTx.amount || 0).toLocaleString('en-IN')}` },
+              ]
+            : undefined
+        }
+        onConfirm={handleMarkPaid}
+        onCancel={() => setConfirmPayTx(null)}
+      />
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { Search, Download, X, CheckCircle, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { kgToQuintals } from '@/utils/units';
-import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function SeedPurchasesView() {
@@ -19,10 +19,11 @@ export default function SeedPurchasesView() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedPurchase, setSelectedPurchase] = useState<any>(null);
+  const [rejectTarget, setRejectTarget] = useState<any>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
-  const { data: purchasesResult, isLoading: loading, isFetching } = useQuery<any>({
+  const { data: purchasesResult, isLoading: loading, isFetching, isError } = useQuery<any>({
     queryKey: ['admin-seed-purchases', page, pageSize, statusFilter, search, sort, order],
     queryFn: () => adminService.getSeedPurchasesPaginated({ page, page_size: pageSize, status: statusFilter, search, sort, order }),
     placeholderData: keepPreviousData,
@@ -32,17 +33,24 @@ export default function SeedPurchasesView() {
 
   const statusBadge = (s: string) => ({ paid: 'badge-green', pending: 'badge-yellow', failed: 'badge-red' }[s] || 'badge-gray');
 
+  const escapeHtml = (v: unknown) =>
+    String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
   const handleApproveReject = async (id: string, status: string) => {
     setActionLoading(id + status);
     try {
       await adminService.updateSeedPurchaseStatus(id, status, user?.id);
-      if(status === 'paid'){
-        toast.success(`Purchase marked ${status}`);
-      }else{
-        toast.error(`Purchase marked ${status}`);
-
-      }
+      toast.success(status === 'paid' ? 'Purchase approved and marked paid' : 'Purchase rejected');
+      setSelectedPurchase(null);
       queryClient.invalidateQueries({ queryKey: ['admin-seed-purchases'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-seeds'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
     } catch (err: any) {
       toast.error(err.message || 'Action failed');
     } finally {
@@ -63,27 +71,27 @@ export default function SeedPurchasesView() {
     .total-row{background:#f0fdf4}.total-row td{font-weight:800;font-size:16px;color:#16a34a}
     .footer{text-align:center;color:#94a3b8;font-size:12px;margin-top:40px;border-top:1px solid #e2e8f0;padding-top:20px}</style></head>
     <body><div class="invoice">
-    <div class="header"><div class="logo"><img src="${BRAND_LOGO_DATA_URI}" alt="${BRAND_NAME}" />${BRAND_NAME}</div>
-    <div style="text-align:right"><h2>INVOICE</h2><div>${purchase.invoice_number || `SP-${String(purchase.id).slice(0,8)}`}</div>
+    <div class="header"><div class="logo"><img src="${BRAND_LOGO_DATA_URI}" alt="${escapeHtml(BRAND_NAME)}" />${escapeHtml(BRAND_NAME)}</div>
+    <div style="text-align:right"><h2>INVOICE</h2><div>${escapeHtml(purchase.invoice_number || `SP-${String(purchase.id).slice(0,8)}`)}</div>
     <div>Date: ${purchase.created_at ? new Date(purchase.created_at).toLocaleDateString('en-IN') : '-'}</div></div></div>
     
     <div class="farmer-info">
-      <div><strong>Farmer Name:</strong> ${purchase.farmer_name || '-'}</div>
-      <div><strong>Phone:</strong> ${purchase.farmer_phone || '-'}</div>
-      ${purchase.farmer_email ? `<div><strong>Email:</strong> ${purchase.farmer_email}</div>` : ''}
-      ${purchase.farmer_address ? `<div><strong>Address:</strong> ${purchase.farmer_address}</div>` : ''}
-      <div><strong>Order ID:</strong> ${purchase.id}</div>
-      <div><strong>Payment Status:</strong> ${(purchase.payment_status || 'pending').toUpperCase()}</div>
+      <div><strong>Farmer Name:</strong> ${escapeHtml(purchase.farmer_name || '-')}</div>
+      <div><strong>Phone:</strong> ${escapeHtml(purchase.farmer_phone || '-')}</div>
+      ${purchase.farmer_email ? `<div><strong>Email:</strong> ${escapeHtml(purchase.farmer_email)}</div>` : ''}
+      ${purchase.farmer_address ? `<div><strong>Address:</strong> ${escapeHtml(purchase.farmer_address)}</div>` : ''}
+      <div><strong>Order ID:</strong> ${escapeHtml(purchase.id)}</div>
+      <div><strong>Payment Status:</strong> ${escapeHtml((purchase.payment_status || 'pending').toUpperCase())}</div>
     </div>
 
     <table><thead><tr><th>Item</th><th>Variety</th><th class="text-right">Qty (Quintals)</th><th class="text-right">Price/kg</th><th class="text-right">Total Amount</th></tr></thead>
-    <tbody><tr><td>${purchase.seed_name || '-'}</td><td>${purchase.seed_variety || '-'}</td>
+    <tbody><tr><td>${escapeHtml(purchase.seed_name || '-')}</td><td>${escapeHtml(purchase.seed_variety || '-')}</td>
     <td class="text-right">${kgToQuintals(purchase.quantity_kg, 2)}</td><td class="text-right">₹${parseFloat(purchase.price_per_kg || 0).toFixed(2)}</td>
     <td class="text-right">₹${parseFloat(purchase.total_amount || 0).toFixed(2)}</td></tr>
     <tr class="total-row"><td colspan="4" class="text-right">Grand Total</td><td class="text-right">₹${parseFloat(purchase.total_amount || 0).toFixed(2)}</td></tr>
     </tbody></table>
 
-    <div class="footer">${BRAND_NAME} Management System — System-generated invoice. No signature required.</div>
+    <div class="footer">${escapeHtml(BRAND_NAME)} Management System — System-generated invoice. No signature required.</div>
     </div></body></html>`;
     const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -156,7 +164,20 @@ export default function SeedPurchasesView() {
               {loading ? (
                 <tr><td colSpan={9} className="p-0"><TableSkeleton rows={5} /></td></tr>
               ) : filtered.length === 0 ? (
-                <tr><td colSpan={9} className="text-center py-10 text-gray-400">No seed purchases found</td></tr>
+                <tr>
+                  <td colSpan={9} className="text-center py-10 text-gray-400">
+                    <p>No seed purchases found</p>
+                    {(search || statusFilter !== 'all') && (
+                      <button
+                        type="button"
+                        onClick={() => { setSearch(''); setStatusFilter('all'); resetPage(); }}
+                        className="mt-2 text-xs font-semibold text-primary-600 hover:underline"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </td>
+                </tr>
               ) : filtered.map((p: any) => (
                 <tr key={p.id}>
                   <td className="font-mono text-xs font-semibold text-primary-700">{p.invoice_number || `SP-${String(p.id).padStart(5, '0')}`}</td>
@@ -180,17 +201,40 @@ export default function SeedPurchasesView() {
                   <td className="text-xs">{p.created_at ? new Date(p.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}</td>
                   <td>
                     <div className="flex gap-1">
-                      <button onClick={() => downloadInvoice(p)} className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors" title="Download Invoice">
-                        <Download size={14} />
-                      </button>
+                      <Tooltip content="Download Invoice">
+                        <button
+                          type="button"
+                          onClick={() => downloadInvoice(p)}
+                          aria-label={`Download invoice for ${p.farmer_name}`}
+                          className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                          <Download size={14} />
+                        </button>
+                      </Tooltip>
                       {p.payment_status === 'pending' && (
                         <>
-                          <button onClick={() => handleApproveReject(p.id, 'paid')} disabled={actionLoading === p.id + 'paid'} className="p-1.5 rounded-lg bg-green-100 text-green-600 hover:bg-green-200 disabled:opacity-50" title="Approve">
-                            <CheckCircle size={14} />
-                          </button>
-                          <button onClick={() => handleApproveReject(p.id, 'failed')} disabled={actionLoading === p.id + 'failed'} className="p-1.5 rounded-lg bg-red-100 text-red-500 hover:bg-red-200 disabled:opacity-50" title="Reject">
-                            <XCircle size={14} />
-                          </button>
+                          <Tooltip content="Approve & mark paid">
+                            <button
+                              type="button"
+                              onClick={() => handleApproveReject(p.id, 'paid')}
+                              disabled={actionLoading === p.id + 'paid'}
+                              aria-label={`Approve purchase for ${p.farmer_name}`}
+                              className="p-1.5 rounded-lg bg-green-100 text-green-600 hover:bg-green-200 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
+                            >
+                              <CheckCircle size={14} />
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="Reject seed order">
+                            <button
+                              type="button"
+                              onClick={() => setRejectTarget(p)}
+                              disabled={actionLoading === p.id + 'failed'}
+                              aria-label={`Reject purchase for ${p.farmer_name}`}
+                              className="p-1.5 rounded-lg bg-red-100 text-red-500 hover:bg-red-200 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                            >
+                              <XCircle size={14} />
+                            </button>
+                          </Tooltip>
                         </>
                       )}
                     </div>
@@ -233,7 +277,25 @@ export default function SeedPurchasesView() {
                 <div className="col-span-2"><p className="text-xs text-gray-500">Date</p><p>{selectedPurchase.created_at ? new Date(selectedPurchase.created_at).toLocaleDateString('en-IN') : '-'}</p></div>
               </div>
             </div>
-            <div className="modal-footer">
+            <div className="modal-footer flex-wrap gap-2">
+              {selectedPurchase.payment_status === 'pending' && (
+                <>
+                  <button
+                    onClick={() => handleApproveReject(selectedPurchase.id, 'paid')}
+                    disabled={!!actionLoading}
+                    className="btn-primary text-sm py-2 px-3 bg-green-600 hover:bg-green-700"
+                  >
+                    Approve (Paid)
+                  </button>
+                  <button
+                    onClick={() => setRejectTarget(selectedPurchase)}
+                    disabled={!!actionLoading}
+                    className="btn-danger text-sm py-2 px-3"
+                  >
+                    Reject
+                  </button>
+                </>
+              )}
               <button onClick={() => setSelectedPurchase(null)} className="btn-ghost">Close</button>
               <button onClick={() => { downloadInvoice(selectedPurchase); setSelectedPurchase(null); }} className="btn-primary flex items-center gap-2">
                 <Download size={14} /> Download Invoice
@@ -242,6 +304,31 @@ export default function SeedPurchasesView() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={!!rejectTarget}
+        title="Reject Seed Order"
+        description="Rejecting this pending seed purchase releases held seed stock and marks the order as failed."
+        confirmLabel="Reject Seed Order"
+        variant="danger"
+        isLoading={!!actionLoading}
+        previewItems={
+          rejectTarget
+            ? [
+                { label: 'Farmer', value: rejectTarget.farmer_name || '-' },
+                { label: 'Seed', value: `${rejectTarget.seed_name || '-'} (${kgToQuintals(rejectTarget.quantity_kg, 2)} Qtl)` },
+                { label: 'Amount', value: `₹${parseFloat(rejectTarget.total_amount || 0).toLocaleString('en-IN')}` },
+              ]
+            : undefined
+        }
+        onConfirm={async () => {
+          if (!rejectTarget) return;
+          const id = rejectTarget.id;
+          setRejectTarget(null);
+          await handleApproveReject(id, 'failed');
+        }}
+        onCancel={() => setRejectTarget(null)}
+      />
     </div>
   );
 }

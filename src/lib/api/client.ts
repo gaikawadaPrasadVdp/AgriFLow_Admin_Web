@@ -23,18 +23,76 @@ export function getAuthToken(): string | null {
   return sessionStorage.getItem('agro_token') || localStorage.getItem('agro_token');
 }
 
+export function getRefreshToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  return sessionStorage.getItem('agro_refresh_token') || localStorage.getItem('agro_refresh_token');
+}
+
 export function setAuthToken(token: string): void {
   if (typeof window === 'undefined') return;
   sessionStorage.setItem('agro_token', token);
 }
 
+export function setAuthTokens(accessToken: string, refreshToken?: string | null, remember: boolean = false): void {
+  if (typeof window === 'undefined') return;
+  sessionStorage.setItem('agro_token', accessToken);
+  if (refreshToken) {
+    sessionStorage.setItem('agro_refresh_token', refreshToken);
+  }
+  if (remember || localStorage.getItem('agro_token')) {
+    localStorage.setItem('agro_token', accessToken);
+    if (refreshToken) {
+      localStorage.setItem('agro_refresh_token', refreshToken);
+    }
+  }
+}
+
 export function removeAuthToken(): void {
   if (typeof window === 'undefined') return;
   sessionStorage.removeItem('agro_token');
+  sessionStorage.removeItem('agro_refresh_token');
   localStorage.removeItem('agro_token');
+  localStorage.removeItem('agro_refresh_token');
 }
 
-async function request<T = unknown>(endpoint: string, options: RequestOptions = {}): Promise<T> {
+let refreshInFlight: Promise<string | null> | null = null;
+
+async function refreshAccessToken(): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
+  const rt = getRefreshToken();
+  if (!rt) return null;
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ refresh_token: rt }),
+        });
+        if (!res.ok) {
+          removeAuthToken();
+          sessionStorage.removeItem('agro_user');
+          localStorage.removeItem('agro_user');
+          return null;
+        }
+        const json = await res.json();
+        const payload = json?.data || json;
+        if (payload?.access_token) {
+          setAuthTokens(payload.access_token, payload.refresh_token || rt);
+          return payload.access_token as string;
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+  }
+  return refreshInFlight;
+}
+
+async function request<T = unknown>(endpoint: string, options: RequestOptions = {}, retried: boolean = false): Promise<T> {
   const { params, headers: customHeaders, preserveEnvelope, ...customOptions } = options;
 
   let url = endpoint.startsWith('http') ? endpoint : `${API_BASE_URL}${endpoint}`;
@@ -70,6 +128,19 @@ async function request<T = unknown>(endpoint: string, options: RequestOptions = 
     headers,
     ...customOptions,
   });
+
+  if (
+    response.status === 401 &&
+    !retried &&
+    !endpoint.includes('/auth/login') &&
+    !endpoint.includes('/auth/refresh') &&
+    getRefreshToken()
+  ) {
+    const newAccessToken = await refreshAccessToken();
+    if (newAccessToken) {
+      return request<T>(endpoint, options, true);
+    }
+  }
 
   // Handle 204 No Content
   if (response.status === 204) {

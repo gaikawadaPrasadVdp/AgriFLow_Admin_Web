@@ -5,33 +5,38 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import ledgerService from '@/services/ledgerService';
 import { useAuth } from '@/context/AuthContext';
-import { Search, IndianRupee, CheckCircle } from 'lucide-react';
+import { Search, IndianRupee, CheckCircle, Shield } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function CreditsAdminView() {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'super_admin' || user?.role === 'admin';
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [confirmPayTx, setConfirmPayTx] = useState<any>(null);
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
-  const { data: txResult, isLoading, isFetching } = useQuery<any>({
+  const { data: txResult, isLoading, isFetching, isError, refetch } = useQuery<any>({
     queryKey: ['admin-transactions', page, pageSize, filter, search, sort, order],
     queryFn: () => ledgerService.getTransactionsPaginated({ page, page_size: pageSize, direction: filter, search, sort, order }),
+    enabled: isSuperAdmin,
     placeholderData: keepPreviousData,
   });
   const transactions = txResult?.items || [];
   const pagination = txResult?.pagination || { page, page_size: pageSize, total: transactions.length, total_pages: 1 };
 
-  const handleMarkPaid = async (txId: string) => {
-    setPayingId(txId);
+  const handleMarkPaid = async () => {
+    if (!confirmPayTx) return;
+    setPayingId(confirmPayTx.id);
     try {
-      await ledgerService.processPayment(txId, user?.id);
+      await ledgerService.processPayment(confirmPayTx.id, user?.id);
       toast.success(t('payment_processed_successfully') || 'Payment marked completed');
+      setConfirmPayTx(null);
       queryClient.invalidateQueries({ queryKey: ['admin-transactions'] });
       queryClient.invalidateQueries({ queryKey: ['admin-billing-tx'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
@@ -42,15 +47,26 @@ export default function CreditsAdminView() {
     }
   };
 
-  const filtered = transactions.filter((tx: any) => {
-    const matchFilter = filter === 'all' || tx.direction === filter;
-    const matchSearch = !search ||
-      tx.farmer_name?.toLowerCase().includes(search.toLowerCase()) ||
-      tx.phone?.includes(search) ||
-      tx.invoice_number?.toLowerCase().includes(search.toLowerCase()) ||
-      tx.description?.toLowerCase().includes(search.toLowerCase());
-    return matchFilter && matchSearch;
-  });
+  const filtered = transactions;
+
+  if (user && !isSuperAdmin) {
+    return (
+      <div className="glass-card p-10 text-center space-y-2 text-gray-500">
+        <Shield size={32} className="mx-auto text-gray-300" />
+        <p className="font-semibold text-gray-700">Restricted to Super Admins</p>
+        <p className="text-xs text-gray-400">Credits &amp; ledger administration requires a Super Admin account.</p>
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="glass-card p-8 text-center text-red-600 space-y-3">
+        <p className="font-semibold">Failed to load credits and transactions.</p>
+        <button type="button" onClick={() => refetch()} className="btn-primary text-sm">Retry</button>
+      </div>
+    );
+  }
 
   return (
     <div className="animate-fade-in">
@@ -122,7 +138,8 @@ export default function CreditsAdminView() {
                     <span className="text-xs text-gray-400">{new Date(tx.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
                     {tx.status === 'pending' && (
                       <button
-                        onClick={() => handleMarkPaid(tx.id)}
+                        type="button"
+                        onClick={() => setConfirmPayTx(tx)}
                         disabled={payingId === tx.id}
                         className="px-2.5 py-1 rounded-lg bg-green-600 text-white text-xs font-semibold hover:bg-green-700 disabled:opacity-50 flex items-center gap-1"
                       >
@@ -158,7 +175,18 @@ export default function CreditsAdminView() {
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-10 text-gray-400">No transactions found.</td>
+                  <td colSpan={7} className="text-center py-10 text-gray-400">
+                    <p>No transactions found.</p>
+                    {(search || filter !== 'all') && (
+                      <button
+                        type="button"
+                        onClick={() => { setSearch(''); setFilter('all'); resetPage(); }}
+                        className="mt-2 text-xs font-semibold text-primary-600 hover:underline"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ) : (
                 filtered.map((tx: any) => (
@@ -187,7 +215,8 @@ export default function CreditsAdminView() {
                     <td>
                       {tx.status === 'pending' && (
                         <button
-                          onClick={() => handleMarkPaid(tx.id)}
+                          type="button"
+                          onClick={() => setConfirmPayTx(tx)}
                           disabled={payingId === tx.id}
                           className="px-2.5 py-1 rounded-lg bg-green-600 text-white text-xs font-semibold hover:bg-green-700 disabled:opacity-50 flex items-center gap-1"
                         >
@@ -211,6 +240,26 @@ export default function CreditsAdminView() {
           isFetching={isFetching}
         />
       </div>
+
+      <ConfirmDialog
+        isOpen={!!confirmPayTx}
+        title="Confirm Ledger Payment"
+        description="Mark this pending ledger entry as completed? Ensure disbursement has succeeded."
+        confirmLabel={`Mark Paid (₹${(Number(confirmPayTx?.amount) || 0).toLocaleString('en-IN')})`}
+        variant="primary"
+        isLoading={!!payingId}
+        previewItems={
+          confirmPayTx
+            ? [
+                { label: 'Farmer', value: confirmPayTx.farmer_name || '-' },
+                { label: 'Type', value: confirmPayTx.direction === 'credit' ? 'Credit' : 'Debit' },
+                { label: 'Amount', value: `₹${(Number(confirmPayTx.amount) || 0).toLocaleString('en-IN')}` },
+              ]
+            : undefined
+        }
+        onConfirm={handleMarkPaid}
+        onCancel={() => setConfirmPayTx(null)}
+      />
     </div>
   );
 }
