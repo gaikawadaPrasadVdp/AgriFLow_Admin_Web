@@ -21,6 +21,7 @@ function escapeHtml(val: unknown): string {
 
 export default function BillingView() {
   const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'super_admin';
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState('');
@@ -281,7 +282,7 @@ export default function BillingView() {
                     >
                       <Printer size={13} /> Print Invoice
                     </button>
-                    {t.status === 'pending' && (
+                    {isSuperAdmin && t.status === 'pending' && (
                       <button
                         type="button"
                         onClick={() => setConfirmPayTx(t)}
@@ -364,7 +365,7 @@ export default function BillingView() {
                               <Printer size={13} />
                             </button>
                           </Tooltip>
-                          {t.status === 'pending' && (
+                          {isSuperAdmin && t.status === 'pending' && (
                             <button
                               type="button"
                               onClick={() => setConfirmPayTx(t)}

@@ -18,6 +18,7 @@ export default function GrainSalesAdminView() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'super_admin';
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
   const [search, setSearch] = useState('');
@@ -290,7 +291,7 @@ export default function GrainSalesAdminView() {
                 <span className="font-semibold text-gray-700">₹{(s.total_amount || 0).toLocaleString('en-IN')}</span>
               </div>
               <div className="flex gap-2 flex-wrap pt-1" onClick={e => e.stopPropagation()}>
-                {(s.status === 'pending' || s.status === 'received') && (
+                {isSuperAdmin && (s.status === 'pending' || s.status === 'received') && (
                   <button onClick={() => openReviewModal(s, true)} className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-primary-50 text-primary-700 hover:bg-primary-100 flex items-center gap-1">
                     <ClipboardCheck size={12} /> {t('review', 'Review')}
                   </button>
@@ -300,7 +301,7 @@ export default function GrainSalesAdminView() {
                     <Edit2 size={12} /> {t('edit_yield', 'Edit Yield')}
                   </button>
                 )}
-                {s.status === 'approved' && (
+                {isSuperAdmin && s.status === 'approved' && (
                   <button onClick={() => openPayModal(s)} className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-green-600 text-white hover:bg-green-700 flex items-center gap-1">
                     <IndianRupee size={12} /> {t('pay_farmer', 'Pay Farmer')}
                   </button>
@@ -356,7 +357,7 @@ export default function GrainSalesAdminView() {
                       <td className="text-xs">{new Date(s.created_at).toLocaleDateString('en-IN')}</td>
                       <td onClick={e => e.stopPropagation()}>
                         <div className="flex gap-1.5 items-center flex-wrap">
-                          {(s.status === 'pending' || s.status === 'received') && (
+                          {isSuperAdmin && (s.status === 'pending' || s.status === 'received') && (
                             <button onClick={() => openReviewModal(s, true)} className="text-xs bg-primary-50 text-primary-700 hover:bg-primary-100 font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1">
                               <ClipboardCheck size={12} /> {t('review', 'Review')}
                             </button>
@@ -366,7 +367,7 @@ export default function GrainSalesAdminView() {
                               <Edit2 size={12} /> {t('edit_yield', 'Edit Yield')}
                             </button>
                           )}
-                          {s.status === 'approved' && (
+                          {isSuperAdmin && s.status === 'approved' && (
                             <button onClick={() => openPayModal(s)} className="text-xs bg-green-600 text-white hover:bg-green-700 font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1">
                               <IndianRupee size={12} /> {t('pay_farmer', 'Pay')}
                             </button>
@@ -509,7 +510,7 @@ export default function GrainSalesAdminView() {
               <span className={`badge ${statusBadge(selectedSale.status)}`}>{selectedSale.status}</span>
             </div>
             <div className="flex gap-2 pt-2">
-              {(selectedSale.status === 'pending' || selectedSale.status === 'received') && (
+              {isSuperAdmin && (selectedSale.status === 'pending' || selectedSale.status === 'received') && (
                 <button onClick={() => openReviewModal(selectedSale, true)} className="btn-primary flex-1 text-sm py-2">
                   {t('review', 'Review & Approve/Reject')}
                 </button>
@@ -519,7 +520,7 @@ export default function GrainSalesAdminView() {
                   {t('edit_yield', 'Edit Yield')}
                 </button>
               )}
-              {selectedSale.status === 'approved' && (
+              {isSuperAdmin && selectedSale.status === 'approved' && (
                 <button onClick={() => openPayModal(selectedSale)} className="flex-1 text-sm py-2 bg-green-600 hover:bg-green-700 text-white rounded-xl font-semibold">
                   {t('pay_farmer', 'Pay Farmer')}
                 </button>

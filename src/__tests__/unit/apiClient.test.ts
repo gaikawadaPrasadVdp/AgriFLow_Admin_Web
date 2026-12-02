@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import apiClient, { removeAuthToken, setAuthTokens } from '@/lib/api/client';
+import apiClient, { clearLegacyAuthStorage } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import authService from '@/services/authService';
 
-describe('apiClient & authService integration', () => {
+describe('apiClient & authService HttpOnly cookie integration', () => {
   const fetchMock = vi.fn();
 
   beforeEach(() => {
     sessionStorage.clear();
     localStorage.clear();
+    document.cookie = 'agriflow_csrf_token=csrf-test-token; path=/';
     vi.stubGlobal('fetch', fetchMock);
   });
 
@@ -16,8 +17,7 @@ describe('apiClient & authService integration', () => {
     vi.unstubAllGlobals();
   });
 
-  it('attaches bearer token, unwraps paginated envelopes, and forwards query params', async () => {
-    setAuthTokens('access-123', 'refresh-456', false);
+  it('sends credentials: include, unwraps paginated envelopes, and never uses localStorage tokens', async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -35,12 +35,25 @@ describe('apiClient & authService integration', () => {
 
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toContain('/farmers?page=2&page_size=10');
-    expect((init as RequestInit).headers).toMatchObject({ Authorization: 'Bearer access-123' });
+    expect((init as RequestInit).credentials).toBe('include');
+    expect((init as RequestInit).headers).not.toHaveProperty('Authorization');
   });
 
-  it('refreshes expired access token on 401 and retries original request once', async () => {
-    setAuthTokens('expired-token', 'valid-refresh', true);
+  it('attaches X-CSRF-Token on state-changing requests', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: true, data: { ok: true } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    );
 
+    await apiClient.post('/crops', { name: 'Cotton' });
+    const [, init] = fetchMock.mock.calls[0];
+    expect((init as RequestInit).credentials).toBe('include');
+    expect((init as RequestInit).headers).toMatchObject({ 'X-CSRF-Token': 'csrf-test-token' });
+  });
+
+  it('refreshes cookie session on 401 and retries original request once', async () => {
     fetchMock
       .mockResolvedValueOnce(
         new Response(JSON.stringify({ detail: 'Token expired' }), {
@@ -67,7 +80,8 @@ describe('apiClient & authService integration', () => {
     const me = await apiClient.get<{ id: string; role: string }>('/users/me');
     expect(me).toEqual({ id: 'u-1', role: 'manager' });
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(localStorage.getItem('agro_token')).toBe('fresh-access-token');
+    expect(localStorage.getItem('agro_token')).toBeNull();
+    expect(sessionStorage.getItem('agro_token')).toBeNull();
   });
 
   it('surfaces FastAPI validation errors cleanly via ApiError', async () => {
@@ -94,30 +108,31 @@ describe('apiClient & authService integration', () => {
   });
 
   it('blocks farmer accounts from signing into the Admin & Manager portal', async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          success: true,
-          data: {
-            access_token: 'farmer-jwt',
-            refresh_token: 'farmer-rt',
-            user: { id: 'f-1', name: 'Farmer', role: 'farmer', status: 'active' },
-          },
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              access_token: 'farmer-jwt',
+              refresh_token: 'farmer-rt',
+              user: { id: 'f-1', name: 'Farmer', role: 'farmer', status: 'active' },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
       )
-    );
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
 
-    await expect(authService.login('9000000009', 'Password123', true)).rejects.toThrow(
+    await expect(authService.login('9000000009', 'Password123')).rejects.toThrow(
       'Access denied. Only Admins and Managers can sign in to this portal.'
     );
     expect(sessionStorage.getItem('agro_token')).toBeNull();
     expect(localStorage.getItem('agro_token')).toBeNull();
   });
 
-  it('clears tokens and user cache cleanly on logout', async () => {
-    setAuthTokens('tok', 'ref', true);
-    sessionStorage.setItem('agro_user', '{"id":"1"}');
+  it('clears legacy storage cleanly on logout', async () => {
+    sessionStorage.setItem('agro_token', 'legacy');
     localStorage.setItem('agro_user', '{"id":"1"}');
 
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
@@ -127,6 +142,6 @@ describe('apiClient & authService integration', () => {
     expect(localStorage.getItem('agro_token')).toBeNull();
     expect(sessionStorage.getItem('agro_user')).toBeNull();
     expect(localStorage.getItem('agro_user')).toBeNull();
-    removeAuthToken();
+    clearLegacyAuthStorage();
   });
 });

@@ -18,72 +18,55 @@ interface RequestOptions extends RequestInit {
   preserveEnvelope?: boolean;
 }
 
-export function getAuthToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return sessionStorage.getItem('agro_token') || localStorage.getItem('agro_token');
+export function getCsrfToken(): string | null {
+  if (typeof document === 'undefined') return null;
+  const match = document.cookie
+    .split('; ')
+    .find((row) => row.startsWith('agriflow_csrf_token='));
+  return match ? decodeURIComponent(match.split('=')[1]) : null;
 }
 
-export function getRefreshToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return sessionStorage.getItem('agro_refresh_token') || localStorage.getItem('agro_refresh_token');
-}
-
-export function setAuthToken(token: string): void {
-  if (typeof window === 'undefined') return;
-  sessionStorage.setItem('agro_token', token);
-}
-
-export function setAuthTokens(accessToken: string, refreshToken?: string | null, remember: boolean = false): void {
-  if (typeof window === 'undefined') return;
-  sessionStorage.setItem('agro_token', accessToken);
-  if (refreshToken) {
-    sessionStorage.setItem('agro_refresh_token', refreshToken);
-  }
-  if (remember || localStorage.getItem('agro_token')) {
-    localStorage.setItem('agro_token', accessToken);
-    if (refreshToken) {
-      localStorage.setItem('agro_refresh_token', refreshToken);
-    }
-  }
-}
-
-export function removeAuthToken(): void {
+export function clearLegacyAuthStorage(): void {
   if (typeof window === 'undefined') return;
   sessionStorage.removeItem('agro_token');
   sessionStorage.removeItem('agro_refresh_token');
+  sessionStorage.removeItem('agro_user');
   localStorage.removeItem('agro_token');
   localStorage.removeItem('agro_refresh_token');
+  localStorage.removeItem('agro_user');
 }
 
-let refreshInFlight: Promise<string | null> | null = null;
+export function removeAuthToken(): void {
+  clearLegacyAuthStorage();
+}
 
-async function refreshAccessToken(): Promise<string | null> {
-  if (typeof window === 'undefined') return null;
-  const rt = getRefreshToken();
-  if (!rt) return null;
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function refreshAccessToken(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
       try {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        };
+        const csrf = getCsrfToken();
+        if (csrf) {
+          headers['X-CSRF-Token'] = csrf;
+        }
         const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ refresh_token: rt }),
+          credentials: 'include',
+          headers,
         });
         if (!res.ok) {
-          removeAuthToken();
-          sessionStorage.removeItem('agro_user');
-          localStorage.removeItem('agro_user');
-          return null;
+          clearLegacyAuthStorage();
+          return false;
         }
-        const json = await res.json();
-        const payload = json?.data || json;
-        if (payload?.access_token) {
-          setAuthTokens(payload.access_token, payload.refresh_token || rt);
-          return payload.access_token as string;
-        }
-        return null;
+        return true;
       } catch {
-        return null;
+        return false;
       } finally {
         refreshInFlight = null;
       }
@@ -110,14 +93,17 @@ async function request<T = unknown>(endpoint: string, options: RequestOptions = 
     }
   }
 
-  const token = getAuthToken();
+  const method = (customOptions.method || 'GET').toUpperCase();
   const headers: Record<string, string> = {
     Accept: 'application/json',
     ...(customHeaders as Record<string, string>),
   };
 
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    const csrf = getCsrfToken();
+    if (csrf) {
+      headers['X-CSRF-Token'] = csrf;
+    }
   }
 
   if (!(customOptions.body instanceof FormData) && !headers['Content-Type']) {
@@ -125,6 +111,7 @@ async function request<T = unknown>(endpoint: string, options: RequestOptions = 
   }
 
   const response = await fetch(url, {
+    credentials: 'include',
     headers,
     ...customOptions,
   });
@@ -133,11 +120,10 @@ async function request<T = unknown>(endpoint: string, options: RequestOptions = 
     response.status === 401 &&
     !retried &&
     !endpoint.includes('/auth/login') &&
-    !endpoint.includes('/auth/refresh') &&
-    getRefreshToken()
+    !endpoint.includes('/auth/refresh')
   ) {
-    const newAccessToken = await refreshAccessToken();
-    if (newAccessToken) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) {
       return request<T>(endpoint, options, true);
     }
   }

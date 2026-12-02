@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
 import { useAuth } from '@/context/AuthContext';
-import { Search, Check, X, Landmark } from 'lucide-react';
+import { Search, Check, X, Landmark, Eye } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { TableSkeleton, PaginationBar, SortableTh, Tooltip } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
@@ -19,6 +19,8 @@ export default function BankRequestsView() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [reviewTarget, setReviewTarget] = useState<{ item: any; approve: boolean } | null>(null);
+  const [revealedDetails, setRevealedDetails] = useState<{ farmerName: string; data: any } | null>(null);
+  const [revealingId, setRevealingId] = useState<string | null>(null);
   const [adminNotes, setAdminNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -175,7 +177,34 @@ export default function BankRequestsView() {
                       <p className="text-xs text-gray-400">{r.farmer_phone || ''}</p>
                     </td>
                     <td className="font-medium text-gray-800">{r.bank_name || r.new_bank_name || '-'}</td>
-                    <td className="font-mono text-xs">{r.account_number || r.new_account_number || '-'}</td>
+                    <td className="font-mono text-xs">
+                      <div className="flex items-center gap-2">
+                        <span>{r.account_number || r.new_account_number || '-'}</span>
+                        {isSuperAdmin && r.farmer_id && (
+                          <Tooltip content="Reveal current verified bank details (audited)" position="top">
+                            <button
+                              type="button"
+                              disabled={revealingId === r.id}
+                              onClick={async () => {
+                                setRevealingId(r.id);
+                                try {
+                                  const details = await managerService.revealFarmerBankDetails(r.farmer_id);
+                                  setRevealedDetails({ farmerName: r.farmer_name || 'Farmer', data: details });
+                                } catch (err: any) {
+                                  toast.error(err?.message || 'Failed to reveal bank details');
+                                } finally {
+                                  setRevealingId(null);
+                                }
+                              }}
+                              aria-label={`Reveal bank details for ${r.farmer_name || 'farmer'}`}
+                              className="p-1 rounded bg-gray-100 text-gray-600 hover:bg-primary-50 hover:text-primary-700 disabled:opacity-50"
+                            >
+                              <Eye size={13} />
+                            </button>
+                          </Tooltip>
+                        )}
+                      </div>
+                    </td>
                     <td className="text-xs">
                       <p className="font-semibold text-gray-700">{r.ifsc_code || r.new_ifsc_code || '-'}</p>
                       {(r.upi_id || r.new_upi_id) && <p className="text-gray-400">{r.upi_id || r.new_upi_id}</p>}
@@ -291,6 +320,32 @@ export default function BankRequestsView() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {revealedDetails && (
+        <div className="modal-overlay" onClick={() => setRevealedDetails(null)}>
+          <div role="dialog" aria-modal="true" className="modal-content max-w-md" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Verified Bank Details (Audited)</h3>
+              <button type="button" onClick={() => setRevealedDetails(null)} aria-label="Close bank details" className="btn-icon">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body space-y-2 text-sm">
+              <p><span className="text-gray-500">Farmer:</span> <strong>{revealedDetails.farmerName}</strong></p>
+              <p><span className="text-gray-500">Bank Name:</span> {revealedDetails.data?.bank_name || '-'}</p>
+              <p><span className="text-gray-500">Account Number:</span> <span className="font-mono font-semibold">{revealedDetails.data?.account_number || '-'}</span></p>
+              <p><span className="text-gray-500">IFSC Code:</span> <span className="font-mono">{revealedDetails.data?.ifsc_code || '-'}</span></p>
+              <p><span className="text-gray-500">UPI ID:</span> {revealedDetails.data?.upi_id || '-'}</p>
+              <p className="text-xs text-amber-700 bg-amber-50 p-2 rounded-lg mt-2">
+                This reveal action has been recorded in the security audit log.
+              </p>
+            </div>
+            <div className="modal-footer">
+              <button type="button" onClick={() => setRevealedDetails(null)} className="btn-primary">Close</button>
+            </div>
           </div>
         </div>
       )}

@@ -67,6 +67,10 @@ export const managerService = {
     });
   },
 
+  async revealFarmerBankDetails(farmerId) {
+    return await apiClient.get(API_ENDPOINTS.FARMERS.BANK_DETAILS(farmerId));
+  },
+
   // ─── FARM VISITS & CROPS ──────────────────────────────────────
   async getVisits(adminId, role) {
     const canListManagers = !role || role === 'super_admin' || role === 'admin';
