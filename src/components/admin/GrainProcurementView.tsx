@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
@@ -8,7 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { Wheat, Search, ClipboardCheck, X, ShieldCheck, Eye, Info, CheckCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
-import { ListSkeleton, Modal, PaginationBar, SortableTh, TableSkeleton, Tooltip } from '@/components/ui';
+import { ListSkeleton, Modal, PaginationBar, SortableTh, TableSkeleton, Tooltip, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function GrainProcurementView() {
@@ -23,14 +23,11 @@ export default function GrainProcurementView() {
   const [saving, setSaving] = useState(false);
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
-  useEffect(() => {
-    if (!procureBooking) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) setProcureBooking(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [procureBooking, saving]);
+  const { overlayProps: procureOverlayProps, contentProps: procureContentProps } = useModalDialog(
+    !!procureBooking,
+    () => { if (!saving) setProcureBooking(null); },
+    saving
+  );
 
   const [form, setForm] = useState({
     received_quantity: '',
@@ -341,8 +338,8 @@ export default function GrainProcurementView() {
 
       {/* Grain Procurement Receipt Form Modal */}
       {procureBooking && (
-        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => !saving && setProcureBooking(null)}>
-          <div role="dialog" aria-modal="true" className="modal-content max-w-md w-full mx-3" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...procureOverlayProps}>
+          <div className="modal-content max-w-md w-full mx-3" {...procureContentProps}>
             <div className="modal-header">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center text-xl">🌾</div>
@@ -435,6 +432,7 @@ export default function GrainProcurementView() {
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleProcureSubmit}
                 disabled={saving || !form.received_quantity}
                 className="btn-primary flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"

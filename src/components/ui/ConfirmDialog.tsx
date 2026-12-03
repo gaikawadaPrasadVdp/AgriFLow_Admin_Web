@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { AlertTriangle, CheckCircle, X } from 'lucide-react';
+import { useModalDialog } from './Modal';
 
 export interface ConfirmDialogProps {
   isOpen: boolean;
@@ -33,24 +34,15 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
+  const { overlayProps, contentProps } = useModalDialog(isOpen, () => {
+    if (!isLoading) onCancel();
+  }, isLoading);
 
   useEffect(() => {
     if (!isOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isLoading) onCancel();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    const focusTimer = setTimeout(() => confirmBtnRef.current?.focus(), 40);
-
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-      clearTimeout(focusTimer);
-    };
-  }, [isOpen, isLoading, onCancel]);
+    const focusTimer = setTimeout(() => confirmBtnRef.current?.focus(), 60);
+    return () => clearTimeout(focusTimer);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -71,15 +63,15 @@ export function ConfirmDialog({
   return (
     <div
       className="modal-overlay"
-      onClick={() => { if (!isLoading) onCancel(); }}
+      {...overlayProps}
     >
       <div
+        {...contentProps}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
         aria-describedby="confirm-dialog-desc"
         className="modal-content max-w-md w-full mx-3 animate-scaleUp"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
           <div className="flex items-center gap-3">

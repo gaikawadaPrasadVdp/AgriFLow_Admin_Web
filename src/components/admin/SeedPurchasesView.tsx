@@ -9,7 +9,7 @@ import { Search, Download, X, CheckCircle, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { kgToQuintals } from '@/utils/units';
-import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function SeedPurchasesView() {
@@ -21,6 +21,10 @@ export default function SeedPurchasesView() {
   const [selectedPurchase, setSelectedPurchase] = useState<any>(null);
   const [rejectTarget, setRejectTarget] = useState<any>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const { overlayProps: purchaseOverlayProps, contentProps: purchaseContentProps } = useModalDialog(
+    !!selectedPurchase,
+    () => setSelectedPurchase(null)
+  );
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
   const { data: purchasesResult, isLoading: loading, isFetching, isError } = useQuery<any>({
@@ -257,11 +261,11 @@ export default function SeedPurchasesView() {
 
       {/* Mobile detail modal */}
       {selectedPurchase && (
-        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => setSelectedPurchase(null)}>
-          <div className="modal-content max-w-sm w-full mx-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...purchaseOverlayProps}>
+          <div className="modal-content max-w-sm w-full mx-3 max-h-[90vh] overflow-y-auto" {...purchaseContentProps}>
             <div className="modal-header">
               <h3 className="font-bold text-gray-800">Purchase Details</h3>
-              <button onClick={() => setSelectedPurchase(null)} className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => setSelectedPurchase(null)} aria-label="Close purchase details modal" className="btn-icon"><X size={18} /></button>
             </div>
             <div className="modal-body space-y-3">
               <div className="grid grid-cols-2 gap-3 text-sm">
@@ -296,8 +300,8 @@ export default function SeedPurchasesView() {
                   </button>
                 </>
               )}
-              <button onClick={() => setSelectedPurchase(null)} className="btn-ghost">Close</button>
-              <button onClick={() => { downloadInvoice(selectedPurchase); setSelectedPurchase(null); }} className="btn-primary flex items-center gap-2">
+              <button type="button" onClick={() => setSelectedPurchase(null)} className="btn-ghost">Close</button>
+              <button type="button" onClick={() => { downloadInvoice(selectedPurchase); setSelectedPurchase(null); }} className="btn-primary flex items-center gap-2">
                 <Download size={14} /> Download Invoice
               </button>
             </div>

@@ -11,7 +11,7 @@ import toast from 'react-hot-toast';
 import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
-import { PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip, ListSkeleton } from '@/components/ui';
+import { PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip, ListSkeleton, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 function escapeHtml(val: unknown): string {
@@ -45,6 +45,11 @@ export default function BillingView() {
     description: '',
   });
   const [txErrors, setTxErrors] = useState<Record<string, string | null>>({});
+  const { overlayProps: createOverlayProps, contentProps: createContentProps } = useModalDialog(
+    showCreateModal,
+    () => { if (!creatingTx) { setShowCreateModal(false); setTxErrors({}); } },
+    creatingTx
+  );
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
   const { data: farmersData = [] } = useQuery<any[]>({
@@ -465,8 +470,8 @@ export default function BillingView() {
       </div>
 
       {showCreateModal && (
-        <div className="modal-overlay" onClick={() => { if (!creatingTx) { setShowCreateModal(false); setTxErrors({}); } }}>
-          <div role="dialog" aria-modal="true" className="modal-content" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" {...createOverlayProps}>
+          <div {...createContentProps} className="modal-content focus:outline-none">
             <div className="modal-header">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center"><IndianRupee size={20} className="text-primary-600" /></div>

@@ -338,7 +338,7 @@ export const adminService = {
   },
 
   async createSeed(seedData) {
-    return await apiClient.post(API_ENDPOINTS.SEEDS.LIST_CREATE, {
+    const payload = {
       name: seedData.name,
       crop_type: seedData.crop_type || undefined,
       variety: seedData.variety || null,
@@ -347,15 +347,40 @@ export const adminService = {
       warehouse_ids: Array.isArray(seedData.warehouse_ids) ? seedData.warehouse_ids : [],
       description: seedData.description || null,
       image_url: seedData.image_url || null
-    });
+    };
+    if (seedData.price_grade_a !== undefined && seedData.price_grade_a !== null && seedData.price_grade_a !== '') {
+      payload.price_grade_a = parseFloat(seedData.price_grade_a);
+    }
+    if (seedData.price_grade_b !== undefined && seedData.price_grade_b !== null && seedData.price_grade_b !== '') {
+      payload.price_grade_b = parseFloat(seedData.price_grade_b);
+    }
+    if (seedData.price_grade_c !== undefined && seedData.price_grade_c !== null && seedData.price_grade_c !== '') {
+      payload.price_grade_c = parseFloat(seedData.price_grade_c);
+    }
+    if (seedData.max_order_quantity_kg !== undefined && seedData.max_order_quantity_kg !== null && seedData.max_order_quantity_kg !== '') {
+      payload.max_order_quantity_kg = parseFloat(seedData.max_order_quantity_kg);
+    }
+    return await apiClient.post(API_ENDPOINTS.SEEDS.LIST_CREATE, payload);
   },
 
   async updateSeed(seedId, seedData) {
     const cleanPayload = {};
     if (seedData.name !== undefined) cleanPayload.name = seedData.name;
-    if (seedData.crop_type !== undefined) cleanPayload.crop_type = seedData.crop_type;
+    if (seedData.crop_type !== undefined) cleanPayload.crop_type = seedData.crop_type || null;
     if (seedData.variety !== undefined) cleanPayload.variety = seedData.variety || null;
     if (seedData.price_per_kg !== undefined) cleanPayload.price_per_kg = parseFloat(seedData.price_per_kg);
+    if (seedData.price_grade_a !== undefined) {
+      cleanPayload.price_grade_a = seedData.price_grade_a !== null && seedData.price_grade_a !== '' ? parseFloat(seedData.price_grade_a) : null;
+    }
+    if (seedData.price_grade_b !== undefined) {
+      cleanPayload.price_grade_b = seedData.price_grade_b !== null && seedData.price_grade_b !== '' ? parseFloat(seedData.price_grade_b) : null;
+    }
+    if (seedData.price_grade_c !== undefined) {
+      cleanPayload.price_grade_c = seedData.price_grade_c !== null && seedData.price_grade_c !== '' ? parseFloat(seedData.price_grade_c) : null;
+    }
+    if (seedData.max_order_quantity_kg !== undefined) {
+      cleanPayload.max_order_quantity_kg = seedData.max_order_quantity_kg !== null && seedData.max_order_quantity_kg !== '' ? parseFloat(seedData.max_order_quantity_kg) : null;
+    }
     if (seedData.stock_kg !== undefined) cleanPayload.stock_kg = parseFloat(seedData.stock_kg);
     if (seedData.description !== undefined) cleanPayload.description = seedData.description || null;
     if (seedData.image_url !== undefined) cleanPayload.image_url = seedData.image_url || null;

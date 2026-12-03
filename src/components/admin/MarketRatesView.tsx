@@ -10,7 +10,7 @@ import { TrendingUp, Plus, X, CheckCircle, Edit, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
 import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
-import { GridSkeleton, PaginationBar, Tooltip } from '@/components/ui';
+import { GridSkeleton, PaginationBar, Tooltip, useModalDialog } from '@/components/ui';
 import { usePagination, paginateArray } from '@/hooks/usePagination';
 
 const CROP_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane', 'Turmeric', 'Chili'];
@@ -28,14 +28,9 @@ export default function MarketRatesView() {
   const [bulkPrices, setBulkPrices] = useState({ A: '', B: '', C: '' });
   const [rateErrors, setRateErrors] = useState<Record<string, string | null>>({});
 
-  useEffect(() => {
-    if (!showModal) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) setShowModal(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showModal, saving]);
+  const modalDialog = useModalDialog(showModal, () => {
+    if (!saving) setShowModal(false);
+  }, saving);
 
   const { data: rates = [], isLoading: loading, isError, refetch } = useQuery<any[]>({
     queryKey: ['admin-market-rates'],
@@ -203,8 +198,8 @@ export default function MarketRatesView() {
       })()}
 
       {showModal && (
-        <div className="modal-overlay" onClick={() => !saving && setShowModal(false)}>
-          <div role="dialog" aria-modal="true" className="modal-content" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" {...modalDialog.overlayProps}>
+          <div className="modal-content" {...modalDialog.contentProps}>
             <div className="modal-header">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center"><TrendingUp size={20} className="text-primary-600" /></div>
@@ -264,7 +259,7 @@ export default function MarketRatesView() {
               )}
             </form>
             <div className="modal-footer">
-              <button onClick={() => setShowModal(false)} className="btn-ghost">{t("cancel")}</button>
+              <button type="button" onClick={() => setShowModal(false)} className="btn-ghost">{t("cancel")}</button>
               <button type="submit" form="market-rate-form" disabled={saving || (form.id ? !form.price_per_kg : !bulkPrices.A && !bulkPrices.B && !bulkPrices.C)} className="btn-primary flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
                 {saving ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <CheckCircle size={16} />}{saving ? t('saving') : t('save_rate')}
               </button>

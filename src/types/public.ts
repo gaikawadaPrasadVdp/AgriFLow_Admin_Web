@@ -18,8 +18,12 @@ export interface MarketRatePublic {
 export interface SeedPublic {
   id: string;
   name: string;
+  crop_type?: string | null;
   variety?: string | null;
   price_per_kg: number | string;
+  price_grade_a?: number | string | null;
+  price_grade_b?: number | string | null;
+  price_grade_c?: number | string | null;
   stock_kg: number | string;
   description?: string | null;
   image_url?: string | null;

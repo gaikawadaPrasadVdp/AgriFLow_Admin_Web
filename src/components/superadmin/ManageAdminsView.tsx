@@ -9,7 +9,7 @@ import { Shield, Plus, X, CheckCircle, Search, Edit2, Ban, Play } from 'lucide-r
 import toast from 'react-hot-toast';
 import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
-import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function ManageAdminsView() {
@@ -24,6 +24,11 @@ export default function ManageAdminsView() {
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
   const [form, setForm] = useState({ id: null as string | null, name: '', phone: '', email: '', password: '', status: 'active' });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
+  const { overlayProps: managerOverlayProps, contentProps: managerContentProps } = useModalDialog(
+    showModal,
+    () => !saving && setShowModal(false),
+    saving
+  );
 
   const validateField = (field: string, value: string) => {
     let error: string | null = null;
@@ -274,11 +279,11 @@ export default function ManageAdminsView() {
       </div>
 
       {showModal && (
-        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => setShowModal(false)}>
-          <div className="modal-content w-full mx-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...managerOverlayProps}>
+          <div {...managerContentProps} className="modal-content w-full mx-3 max-h-[90vh] overflow-y-auto focus:outline-none">
             <div className="modal-header">
               <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2"><Shield size={18} className="text-primary-600" />{form.id ? t('edit_manager') : t('new_manager')}</h3>
-              <button onClick={() => setShowModal(false)} className="btn-icon"><X size={20} /></button>
+              <button type="button" onClick={() => !saving && setShowModal(false)} aria-label="Close manager modal" className="btn-icon"><X size={20} /></button>
             </div>
             <form onSubmit={handleSubmit} className="modal-body space-y-4" noValidate autoComplete="off">
               <div>

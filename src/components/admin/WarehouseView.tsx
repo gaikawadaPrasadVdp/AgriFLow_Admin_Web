@@ -11,7 +11,7 @@ import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
 import { useAuth } from '@/context/AuthContext';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
-import { CardSkeleton, ConfirmDialog, PaginationBar, Skeleton } from '@/components/ui';
+import { CardSkeleton, ConfirmDialog, PaginationBar, Skeleton, useModalDialog } from '@/components/ui';
 import { usePagination, paginateArray, sortArray } from '@/hooks/usePagination';
 
 export default function WarehouseView() {
@@ -59,19 +59,21 @@ export default function WarehouseView() {
     ...CACHE_TIMES.LONG
   });
 
-  useEffect(() => {
-    if (!showModal && !showInvModal && !showSlotModal) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) {
-        setFieldErrors({});
-        setShowModal(false);
-        setShowInvModal(false);
-        setShowSlotModal(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showModal, showInvModal, showSlotModal, saving]);
+  const { overlayProps: whOverlayProps, contentProps: whContentProps } = useModalDialog(
+    showModal,
+    () => { if (!saving) { setFieldErrors({}); setEditingWarehouse(null); setShowModal(false); } },
+    saving
+  );
+  const { overlayProps: invOverlayProps, contentProps: invContentProps } = useModalDialog(
+    !!(showInvModal && selectedInventory),
+    () => { if (!saving) { setFieldErrors({}); setShowInvModal(false); } },
+    saving
+  );
+  const { overlayProps: slotOverlayProps, contentProps: slotContentProps } = useModalDialog(
+    !!(showSlotModal && selectedInventory),
+    () => { if (!saving) { setFieldErrors({}); setShowSlotModal(false); } },
+    saving
+  );
 
   const { data: slots = [], isLoading: slotsLoading } = useQuery<any[]>({
     queryKey: ['admin-warehouse-slots', selectedInventory?.id],
@@ -427,8 +429,8 @@ export default function WarehouseView() {
       </div>
 
       {showModal && (
-        <div className="modal-overlay" onClick={() => { setFieldErrors({}); setEditingWarehouse(null); setShowModal(false); }}>
-          <div role="dialog" aria-modal="true" className="modal-content" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" {...whOverlayProps}>
+          <div {...whContentProps} className="modal-content focus:outline-none">
             <div className="modal-header">
               <div className="flex items-center gap-3"><div className="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center"><Warehouse size={20} className="text-blue-600" /></div><div><h3 className="font-bold text-gray-800">{editingWarehouse ? t('edit_warehouse', 'Edit Warehouse') : t('add_warehouse')}</h3></div></div>
               <button type="button" onClick={() => { setFieldErrors({}); setEditingWarehouse(null); setShowModal(false); }} aria-label="Close warehouse modal" className="btn-icon"><X size={18} /></button>
@@ -472,8 +474,8 @@ export default function WarehouseView() {
       )}
 
       {showInvModal && selectedInventory && (
-        <div className="modal-overlay" onClick={() => { setFieldErrors({}); setShowInvModal(false); }}>
-          <div role="dialog" aria-modal="true" className="modal-content" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" {...invOverlayProps}>
+          <div {...invContentProps} className="modal-content focus:outline-none">
             <div className="modal-header">
               <div className="flex items-center gap-3"><div className="w-10 h-10 bg-green-100 rounded-xl flex items-center justify-center"><PackageSearch size={20} className="text-green-600" /></div><div><h3 className="font-bold text-gray-800">{t('add_inventory_to', 'Add Inventory to')} {selectedInventory.name}</h3></div></div>
               <button type="button" onClick={() => { setFieldErrors({}); setShowInvModal(false); }} aria-label="Close add inventory modal" className="btn-icon"><X size={18} /></button>
@@ -504,7 +506,7 @@ export default function WarehouseView() {
               </div>
             </form>
             <div className="modal-footer">
-              <button onClick={() => { setInvForm({ grain_type: 'Rice', custom_type: '', quantity_kg: '' }); setFieldErrors({}); setShowInvModal(false); }} className="btn-ghost">{t('cancel')}</button>
+              <button type="button" onClick={() => { setInvForm({ grain_type: 'Rice', custom_type: '', quantity_kg: '' }); setFieldErrors({}); setShowInvModal(false); }} className="btn-ghost">{t('cancel')}</button>
               <button type="submit" form="inventory-form" disabled={saving || hasErrors} className="btn-primary flex items-center gap-2">
                 {saving ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <CheckCircle size={16} />}{saving ? t('saving') : t('add_inventory', 'Add Inventory')}
               </button>
@@ -514,8 +516,8 @@ export default function WarehouseView() {
       )}
 
       {showSlotModal && selectedInventory && (
-        <div className="modal-overlay" onClick={() => { setFieldErrors({}); setShowSlotModal(false); }}>
-          <div role="dialog" aria-modal="true" className="modal-content" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" {...slotOverlayProps}>
+          <div {...slotContentProps} className="modal-content focus:outline-none">
             <div className="modal-header">
               <div className="flex items-center gap-3"><div className="w-10 h-10 bg-purple-100 rounded-xl flex items-center justify-center"><PackageSearch size={20} className="text-purple-600" /></div><div><h3 className="font-bold text-gray-800">{t('add_time_slot', 'Add Time Slot')}</h3><p className="text-xs text-gray-500">{selectedInventory.name}</p></div></div>
               <button type="button" onClick={() => { setFieldErrors({}); setShowSlotModal(false); }} aria-label="Close add time slot modal" className="btn-icon"><X size={18} /></button>
@@ -545,7 +547,7 @@ export default function WarehouseView() {
               </div>
             </form>
             <div className="modal-footer">
-              <button onClick={() => { setSlotForm({ slot_date: '', start_time: '', end_time: '', total_capacity_kg: '' }); setFieldErrors({}); setShowSlotModal(false); }} className="btn-ghost">{t('cancel')}</button>
+              <button type="button" onClick={() => { setSlotForm({ slot_date: '', start_time: '', end_time: '', total_capacity_kg: '' }); setFieldErrors({}); setShowSlotModal(false); }} className="btn-ghost">{t('cancel')}</button>
               <button type="submit" form="slot-form" disabled={saving || hasErrors} className="btn-primary flex items-center gap-2">
                 {saving ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <CheckCircle size={16} />}{saving ? t('saving') : t('create_slot', 'Create Slot')}
               </button>

@@ -9,7 +9,7 @@ import { Wheat, Search, CheckCircle, X, Plus, ClipboardCheck, Edit2, IndianRupee
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
-import { ListSkeleton, Modal, PaginationBar, SortableTh, TableSkeleton, WorkflowStepper } from '@/components/ui';
+import { ListSkeleton, Modal, PaginationBar, SortableTh, TableSkeleton, WorkflowStepper, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 const GRAIN_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane', 'Turmeric', 'Chili'];
@@ -33,6 +33,27 @@ export default function GrainSalesAdminView() {
   const [payRef, setPayRef] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const { overlayProps: logOverlayProps, contentProps: logContentProps } = useModalDialog(
+    showLogModal,
+    () => { if (!saving) setShowLogModal(false); },
+    saving
+  );
+  const { overlayProps: reviewOverlayProps, contentProps: reviewContentProps } = useModalDialog(
+    !!reviewTarget,
+    () => { if (!actionLoading) setReviewTarget(null); },
+    actionLoading
+  );
+  const { overlayProps: yieldOverlayProps, contentProps: yieldContentProps } = useModalDialog(
+    !!yieldTarget,
+    () => { if (!actionLoading) setYieldTarget(null); },
+    actionLoading
+  );
+  const { overlayProps: payOverlayProps, contentProps: payContentProps } = useModalDialog(
+    !!payTarget,
+    () => { if (!actionLoading) setPayTarget(null); },
+    actionLoading
+  );
   const [form, setForm] = useState({
     farmer_id: '',
     grain_type: 'Rice',
@@ -400,11 +421,11 @@ export default function GrainSalesAdminView() {
       </div>
 
       {showLogModal && (
-        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => setShowLogModal(false)}>
-          <div className="modal-content w-full mx-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...logOverlayProps}>
+          <div className="modal-content w-full mx-3 max-h-[90vh] overflow-y-auto" {...logContentProps}>
             <div className="modal-header">
               <div className="flex items-center gap-3"><div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center"><Wheat size={20} className="text-amber-600" /></div><div><h3 className="font-bold text-gray-800">Log Received Crop</h3></div></div>
-              <button onClick={() => setShowLogModal(false)} className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => setShowLogModal(false)} aria-label="Close log crop modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form id="log-crop-form" onSubmit={handleLogCrop} noValidate className="modal-body space-y-4">
               
@@ -531,14 +552,14 @@ export default function GrainSalesAdminView() {
       </Modal>
 
       {reviewTarget && (
-        <div className="modal-overlay" onClick={() => setReviewTarget(null)}>
-          <div className="modal-content max-w-md w-full mx-3" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" {...reviewOverlayProps}>
+          <div className="modal-content max-w-md w-full mx-3" {...reviewContentProps}>
             <div className="modal-header">
               <div>
                 <h3 className="font-bold text-gray-800">{t('review', 'Review Grain Sale')}</h3>
                 <p className="text-xs text-gray-500">{reviewTarget.farmer_name} · {reviewTarget.grain_type} (Grade {reviewTarget.grade})</p>
               </div>
-              <button onClick={() => setReviewTarget(null)} className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => setReviewTarget(null)} aria-label="Close review modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form onSubmit={handleReviewSubmit} noValidate className="modal-body space-y-4">
               <div className="flex gap-2">
@@ -600,14 +621,14 @@ export default function GrainSalesAdminView() {
       )}
 
       {yieldTarget && (
-        <div className="modal-overlay" onClick={() => setYieldTarget(null)}>
-          <div className="modal-content max-w-md w-full mx-3" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" {...yieldOverlayProps}>
+          <div className="modal-content max-w-md w-full mx-3" {...yieldContentProps}>
             <div className="modal-header">
               <div>
                 <h3 className="font-bold text-gray-800">{t('edit_yield', 'Edit Yield')}</h3>
                 <p className="text-xs text-gray-500">{yieldTarget.farmer_name} · {yieldTarget.grain_type}</p>
               </div>
-              <button onClick={() => setYieldTarget(null)} className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => setYieldTarget(null)} aria-label="Close yield modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form onSubmit={handleYieldSubmit} noValidate className="modal-body space-y-4">
               <div className="grid grid-cols-2 gap-3">
@@ -634,14 +655,14 @@ export default function GrainSalesAdminView() {
       )}
 
       {payTarget && (
-        <div className="modal-overlay" onClick={() => setPayTarget(null)}>
-          <div className="modal-content max-w-md w-full mx-3" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" {...payOverlayProps}>
+          <div className="modal-content max-w-md w-full mx-3" {...payContentProps}>
             <div className="modal-header">
               <div>
                 <h3 className="font-bold text-gray-800">{t('pay_farmer', 'Pay Farmer')}</h3>
                 <p className="text-xs text-gray-500">{payTarget.farmer_name} · ₹{(payTarget.total_amount || 0).toLocaleString('en-IN')}</p>
               </div>
-              <button onClick={() => setPayTarget(null)} className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => setPayTarget(null)} aria-label="Close payment modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form onSubmit={handlePaySubmit} noValidate className="modal-body space-y-4">
               <div className="rounded-xl bg-green-50 border border-green-200/80 p-3.5 text-xs space-y-1.5 tabular-nums">

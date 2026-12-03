@@ -5,13 +5,17 @@ import { useState } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
 import { Search, MapPin, Eye, X, Phone, Mail, Calendar, Landmark, Shield } from 'lucide-react';
-import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function AllFarmersView() {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [selectedFarmer, setSelectedFarmer] = useState<any>(null);
+  const { overlayProps: farmerOverlayProps, contentProps: farmerContentProps } = useModalDialog(
+    !!selectedFarmer,
+    () => setSelectedFarmer(null)
+  );
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
   const { data: farmersResult, isLoading: loading, isFetching, isError } = useQuery<any>({
@@ -156,8 +160,8 @@ export default function AllFarmersView() {
       </div>
 
       {selectedFarmer && (
-        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => setSelectedFarmer(null)}>
-          <div className="modal-content max-w-lg w-full mx-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...farmerOverlayProps}>
+          <div className="modal-content max-w-lg w-full mx-3 max-h-[90vh] overflow-y-auto" {...farmerContentProps}>
             <div className="modal-header">
               <div className="flex items-center gap-3">
                 <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-primary-500 to-primary-700 flex items-center justify-center text-white font-bold text-lg">
@@ -170,7 +174,7 @@ export default function AllFarmersView() {
                   </span>
                 </div>
               </div>
-              <button onClick={() => setSelectedFarmer(null)} className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => setSelectedFarmer(null)} aria-label="Close farmer details modal" className="btn-icon"><X size={18} /></button>
             </div>
             <div className="modal-body space-y-4">
               <div className="grid grid-cols-2 gap-4">

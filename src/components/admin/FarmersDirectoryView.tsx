@@ -10,7 +10,7 @@ import { Search, Eye, Check, X, UserPlus, Trash2, Edit2, FileText, Upload, Exter
 import toast from 'react-hot-toast';
 import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
-import { ListSkeleton, PaginationBar, Skeleton, SortableTh, TableSkeleton, ConfirmDialog, Tooltip } from '@/components/ui';
+import { ListSkeleton, PaginationBar, Skeleton, SortableTh, TableSkeleton, ConfirmDialog, Tooltip, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function FarmersDirectoryView() {
@@ -38,6 +38,15 @@ export default function FarmersDirectoryView() {
   const [confirmFarmerAction, setConfirmFarmerAction] = useState<{ farmer: any; mode: 'reject' | 'delete' } | null>(null);
   const [confirmingFarmer, setConfirmingFarmer] = useState(false);
   const [editErrors, setEditErrors] = useState<Record<string, string | null>>({});
+  const { overlayProps: regOverlayProps, contentProps: regContentProps } = useModalDialog(
+    showRegisterModal,
+    () => setShowRegisterModal(false)
+  );
+  const { overlayProps: editOverlayProps, contentProps: editContentProps } = useModalDialog(
+    !!editTarget,
+    () => !editSaving && setEditTarget(null),
+    editSaving
+  );
 
   const handleUploadDoc = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -602,11 +611,11 @@ export default function FarmersDirectoryView() {
 
       {/* Register Farmer Modal */}
       {showRegisterModal && (
-        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0">
-          <div className="modal-content max-w-lg w-full mx-3 max-h-[90vh] overflow-y-auto">
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...regOverlayProps}>
+          <div {...regContentProps} className="modal-content max-w-lg w-full mx-3 max-h-[90vh] overflow-y-auto focus:outline-none">
             <div className="modal-header">
               <h3 className="modal-title">Register New Farmer</h3>
-              <button onClick={() => setShowRegisterModal(false)} className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => setShowRegisterModal(false)} aria-label="Close register farmer modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form onSubmit={handleRegisterFarmer} noValidate autoComplete="off">
               <div className="modal-body space-y-4">
@@ -677,11 +686,11 @@ export default function FarmersDirectoryView() {
       )}
       {/* Edit Farmer Modal */}
       {editTarget && (
-        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => setEditTarget(null)}>
-          <div className="modal-content max-w-lg w-full mx-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...editOverlayProps}>
+          <div {...editContentProps} className="modal-content max-w-lg w-full mx-3 max-h-[90vh] overflow-y-auto focus:outline-none">
             <div className="modal-header">
               <h3 className="modal-title">Edit Farmer Profile</h3>
-              <button onClick={() => setEditTarget(null)} className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => !editSaving && setEditTarget(null)} aria-label="Close edit farmer modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form onSubmit={handleEditFarmer} noValidate>
               <div className="modal-body space-y-4">

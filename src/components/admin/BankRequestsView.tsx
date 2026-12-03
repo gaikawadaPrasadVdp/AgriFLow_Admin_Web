@@ -1,13 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
 import { useAuth } from '@/context/AuthContext';
 import { Search, Check, X, Landmark, Eye } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { TableSkeleton, PaginationBar, SortableTh, Tooltip } from '@/components/ui';
+import { TableSkeleton, PaginationBar, SortableTh, Tooltip, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function BankRequestsView() {
@@ -26,14 +26,15 @@ export default function BankRequestsView() {
 
   const isSuperAdmin = user?.role === 'super_admin';
 
-  useEffect(() => {
-    if (!reviewTarget) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) setReviewTarget(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [reviewTarget, saving]);
+  const { overlayProps: reviewOverlayProps, contentProps: reviewContentProps } = useModalDialog(
+    !!reviewTarget,
+    () => !saving && setReviewTarget(null),
+    saving
+  );
+  const { overlayProps: revealOverlayProps, contentProps: revealContentProps } = useModalDialog(
+    !!revealedDetails,
+    () => setRevealedDetails(null)
+  );
 
   const { data, isLoading: loading, isFetching, isError, refetch } = useQuery<any>({
     queryKey: ['bank-change-requests', page, pageSize, statusFilter, search, sort, order],
@@ -269,8 +270,8 @@ export default function BankRequestsView() {
       </div>
 
       {reviewTarget && (
-        <div className="modal-overlay" onClick={() => !saving && setReviewTarget(null)}>
-          <div role="dialog" aria-modal="true" className="modal-content max-w-md" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-overlay" {...reviewOverlayProps}>
+          <div {...reviewContentProps} className="modal-content max-w-md focus:outline-none">
             <div className="modal-header">
               <h3 className="modal-title">
                 {reviewTarget.approve ? 'Approve Bank Change' : 'Reject Bank Change'}
@@ -325,8 +326,8 @@ export default function BankRequestsView() {
       )}
 
       {revealedDetails && (
-        <div className="modal-overlay" onClick={() => setRevealedDetails(null)}>
-          <div role="dialog" aria-modal="true" className="modal-content max-w-md" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-overlay" {...revealOverlayProps}>
+          <div {...revealContentProps} className="modal-content max-w-md focus:outline-none">
             <div className="modal-header">
               <h3 className="modal-title">Verified Bank Details (Audited)</h3>
               <button type="button" onClick={() => setRevealedDetails(null)} aria-label="Close bank details" className="btn-icon">

@@ -8,7 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { Search, X, Eye, Check, Truck, ClipboardCheck, CheckCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { kgToQuintals, quintalsToKg } from '@/utils/units';
-import { ListSkeleton, Modal, PaginationBar, SortableTh, TableSkeleton, WorkflowStepper } from '@/components/ui';
+import { ListSkeleton, Modal, PaginationBar, SortableTh, TableSkeleton, WorkflowStepper, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 const STATUS_META: Record<string, { key: string; badge: string }> = {
@@ -51,6 +51,11 @@ export default function BookingSlotsView() {
     notes: '',
   });
   const [inspectSaving, setInspectSaving] = useState(false);
+  const { overlayProps: inspectOverlayProps, contentProps: inspectContentProps } = useModalDialog(
+    !!inspectTarget,
+    () => !inspectSaving && setInspectTarget(null),
+    inspectSaving
+  );
 
   const openInspectModal = (slot: any) => {
     setInspectTarget(slot);
@@ -384,14 +389,14 @@ export default function BookingSlotsView() {
       </Modal>
 
       {inspectTarget && (
-        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => setInspectTarget(null)}>
-          <div role="dialog" aria-modal="true" className="modal-content max-w-md w-full mx-3" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...inspectOverlayProps}>
+          <div {...inspectContentProps} className="modal-content max-w-md w-full mx-3 focus:outline-none">
             <div className="modal-header">
               <div>
                 <h3 className="font-bold text-gray-800 text-lg">{t('crop_inspection', 'Crop Inspection')}</h3>
                 <p className="text-xs text-gray-500">{inspectTarget.farmer_name} · {inspectTarget.grain_type} ({kgToQuintals(inspectTarget.quantity_kg, 2)} Qtl booked)</p>
               </div>
-              <button onClick={() => setInspectTarget(null)} aria-label="Close inspection modal" className="btn-icon"><X size={18} /></button>
+              <button type="button" onClick={() => !inspectSaving && setInspectTarget(null)} aria-label="Close inspection modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form onSubmit={handleInspectSubmit} noValidate className="modal-body space-y-4">
               <div className="grid grid-cols-2 gap-3">

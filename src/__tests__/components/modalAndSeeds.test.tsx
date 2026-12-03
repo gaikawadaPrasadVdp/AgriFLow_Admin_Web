@@ -1,0 +1,305 @@
+import React, { useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Modal, useModalDialog } from '@/components/ui/Modal';
+import SeedsInventoryView from '@/components/admin/SeedsInventoryView';
+
+const mockCreateSeed = vi.fn().mockResolvedValue({ id: 'seed-new' });
+const mockUpdateSeed = vi.fn().mockResolvedValue({ id: 'seed-1' });
+const mockDeleteSeed = vi.fn().mockResolvedValue({});
+const mockGetSeeds = vi.fn();
+const mockUploadBase64 = vi.fn();
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (k: string, fallback?: string) => fallback || k,
+    i18n: { language: 'en', changeLanguage: vi.fn() },
+  }),
+  initReactI18next: {
+    type: '3rdParty',
+    init: () => {},
+  },
+}));
+
+vi.mock('react-hot-toast', () => ({
+  default: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+}));
+
+vi.mock('@/context/AuthContext', () => ({
+  useAuth: () => ({
+    user: { id: 'sa-1', name: 'Super Admin', role: 'super_admin' },
+    loading: false,
+  }),
+}));
+
+vi.mock('@/services/adminService', () => ({
+  default: {
+    getSeeds: () => mockGetSeeds(),
+    getWarehouses: () => Promise.resolve([{ id: 'wh-1', name: 'Central Warehouse' }]),
+    createSeed: (data: any) => mockCreateSeed(data),
+    updateSeed: (id: string, data: any) => mockUpdateSeed(id, data),
+    deleteSeed: (id: string) => mockDeleteSeed(id),
+  },
+}));
+
+vi.mock('@/services/storageService', () => ({
+  default: {
+    uploadBase64: (dataUrl: string, type: string) => mockUploadBase64(dataUrl, type),
+  },
+}));
+
+function renderWithQuery(ui: React.ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
+
+function ModalHarness({ isLoading = false }: { isLoading?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState('');
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open Test Modal
+      </button>
+      <Modal
+        isOpen={open}
+        onClose={() => setOpen(false)}
+        title="Spacebar Guard Modal"
+        isLoading={isLoading}
+      >
+        <input
+          aria-label="Modal Input"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+      </Modal>
+    </div>
+  );
+}
+
+function HookHarness() {
+  const [open, setOpen] = useState(false);
+  const { overlayProps, contentProps } = useModalDialog(open, () => setOpen(false));
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open Hook Modal
+      </button>
+      {open && (
+        <div className="modal-overlay" data-testid="hook-overlay" {...overlayProps}>
+          <div className="modal-content" data-testid="hook-content" {...contentProps}>
+            <button type="button" onClick={() => setOpen(false)}>
+              Header Close
+            </button>
+            <input aria-label="First Form Input" defaultValue="" />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+describe('Modal Spacebar Protection', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('moves initial focus into the first editable field and never closes on Spacebar', async () => {
+    render(<ModalHarness />);
+
+    const opener = screen.getByRole('button', { name: 'Open Test Modal' });
+    opener.focus();
+    fireEvent.click(opener);
+
+    const dialog = screen.getByRole('dialog');
+    const input = screen.getByLabelText('Modal Input');
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(input);
+    });
+
+    // Space keydown/keyup inside dialog input should keep dialog open
+    fireEvent.keyDown(input, { key: ' ', code: 'Space' });
+    fireEvent.keyUp(input, { key: ' ', code: 'Space' });
+    fireEvent.change(input, { target: { value: 'hello world' } });
+    expect(dialog).toBeInTheDocument();
+    expect(input).toHaveValue('hello world');
+
+    // Escape key closes modal
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('ignores synthetic Spacebar backdrop clicks (detail === 0) and drag-out releases', async () => {
+    render(<HookHarness />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Hook Modal' }));
+    const overlay = screen.getByTestId('hook-overlay');
+    const content = screen.getByTestId('hook-content');
+    const firstInput = screen.getByLabelText('First Form Input');
+
+    // Focuses first form input rather than the top-right close button
+    await waitFor(() => {
+      expect(document.activeElement).toBe(firstInput);
+    });
+
+    // Synthetic keyboard click (detail === 0) on backdrop must NOT close
+    fireEvent.click(overlay, { detail: 0 });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    // Pointer press inside dialog content then release on backdrop must NOT close
+    fireEvent.mouseDown(content);
+    fireEvent.click(overlay, { detail: 1 });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    // True pointer mousedown + click on backdrop closes modal
+    fireEvent.mouseDown(overlay);
+    fireEvent.click(overlay, { detail: 1 });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('SeedsInventoryView — Grades, Live Photo, Preview & Spacebar Guard', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetSeeds.mockResolvedValue([
+      {
+        id: 'seed-1',
+        name: 'Sona Masoori',
+        variety: 'BPT-5204',
+        crop_type: 'Rice',
+        price_per_kg: 65,
+        price_grade_a: 72,
+        price_grade_b: 65,
+        price_grade_c: null,
+        stock_kg: 1200,
+        on_hold_kg: 0,
+        is_active: true,
+        image_url: 'https://cdn.example.com/seeds/sona.jpg',
+        warehouses: [],
+      },
+    ]);
+    mockUploadBase64.mockResolvedValue({ url: 'https://cdn.example.com/seeds/captured.jpg' });
+  });
+
+  it('renders existing seed thumbnail previews and grade badges in inventory list', async () => {
+    renderWithQuery(<SeedsInventoryView />);
+
+    expect(await screen.findAllByText('Sona Masoori')).not.toHaveLength(0);
+    expect(screen.getAllByAltText('Sona Masoori').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('GA: ₹72').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('GB: ₹65').length).toBeGreaterThan(0);
+  });
+
+  it('creates seed with selected Grade A/B prices and keeps modal open when pressing Spacebar', async () => {
+    renderWithQuery(<SeedsInventoryView />);
+    await screen.findAllByText('Sona Masoori');
+
+    fireEvent.click(screen.getByRole('button', { name: 'add_seed' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    const nameInput = screen.getByPlaceholderText('e.g. Sona Masoori BPT-5204');
+    fireEvent.keyDown(nameInput, { key: ' ', code: 'Space' });
+    fireEvent.change(nameInput, { target: { value: 'RNR 15048 Paddy' } });
+
+    // Modal must still be open after Spacebar
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    const spinButtons = screen.getAllByRole('spinbutton');
+    // spinButtons[0] = Base Price/kg, spinButtons[1] = Stock (Quintals)
+    fireEvent.change(spinButtons[0], { target: { value: '70' } });
+    fireEvent.change(spinButtons[1], { target: { value: '15' } });
+
+    // Enable Grade A and Grade B
+    const gradeACheckbox = screen.getByLabelText('Grade A') as HTMLInputElement;
+    const gradeBCheckbox = screen.getByLabelText('Grade B') as HTMLInputElement;
+    fireEvent.click(gradeACheckbox);
+    fireEvent.click(gradeBCheckbox);
+
+    const enabledGradeInputs = screen.getAllByPlaceholderText('₹ / kg');
+    expect(enabledGradeInputs).toHaveLength(2);
+    fireEvent.change(enabledGradeInputs[0], { target: { value: '78' } });
+    fireEvent.change(enabledGradeInputs[1], { target: { value: '70' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'save_seed' }));
+
+    await waitFor(() => {
+      expect(mockCreateSeed).toHaveBeenCalledTimes(1);
+    });
+
+    expect(mockCreateSeed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'RNR 15048 Paddy',
+        price_per_kg: 70,
+        price_grade_a: 78,
+        price_grade_b: 70,
+        price_grade_c: null,
+        stock_kg: 1500,
+      })
+    );
+  });
+
+  it('supports Take Live Photo stream capture with instant image preview', async () => {
+    const stopTrack = vi.fn();
+    const fakeStream = {
+      getTracks: () => [{ stop: stopTrack }],
+    } as unknown as MediaStream;
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValue(fakeStream),
+      },
+    });
+
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const drawImageSpy = vi.fn();
+    const getContextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ drawImage: drawImageSpy } as unknown as CanvasRenderingContext2D);
+    const toDataUrlSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'toDataURL')
+      .mockReturnValue('data:image/jpeg;base64,ZmFrZS1jYXB0dXJl');
+
+    renderWithQuery(<SeedsInventoryView />);
+    await screen.findAllByText('Sona Masoori');
+
+    fireEvent.click(screen.getByRole('button', { name: 'add_seed' }));
+
+    const takeLiveBtn = screen.getByRole('button', { name: 'Take Live Photo' });
+    await act(async () => {
+      fireEvent.click(takeLiveBtn);
+    });
+
+    expect(await screen.findByText('Position seed sample in frame')).toBeInTheDocument();
+
+    const videoEl = document.querySelector('video') as HTMLVideoElement;
+    Object.defineProperty(videoEl, 'videoWidth', { value: 640, configurable: true });
+    Object.defineProperty(videoEl, 'videoHeight', { value: 480, configurable: true });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Capture Photo' }));
+    });
+
+    await waitFor(() => {
+      expect(mockUploadBase64).toHaveBeenCalledWith(
+        'data:image/jpeg;base64,ZmFrZS1jYXB0dXJl',
+        'seed'
+      );
+    });
+
+    const previewImg = await screen.findByAltText('Seed preview');
+    expect(previewImg).toHaveAttribute('src', 'https://cdn.example.com/seeds/captured.jpg');
+    expect(stopTrack).toHaveBeenCalled();
+
+    playSpy.mockRestore();
+    getContextSpy.mockRestore();
+    toDataUrlSpy.mockRestore();
+  });
+});

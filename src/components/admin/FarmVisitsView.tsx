@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
-import { GridSkeleton, PaginationBar } from '@/components/ui';
+import { GridSkeleton, PaginationBar, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 function getDaysUntil(dateStr: string) {
@@ -55,18 +55,19 @@ export default function FarmVisitsView() {
   const [addForm, setAddForm] = useState({ crop_id: '', farmer_id: '', admin_id: '', visit_month: '', scheduled_date: '' });
   const [adding, setAdding] = useState(false);
 
-  useEffect(() => {
-    if (!showAddModal && !detailVisit && !previewPhoto) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !adding) {
-        setShowAddModal(false);
-        setDetailVisit(null);
-        setPreviewPhoto(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showAddModal, detailVisit, previewPhoto, adding]);
+  const { overlayProps: previewOverlayProps, contentProps: previewContentProps } = useModalDialog(
+    !!previewPhoto,
+    () => setPreviewPhoto(null)
+  );
+  const { overlayProps: addOverlayProps, contentProps: addContentProps } = useModalDialog(
+    showAddModal,
+    () => { if (!adding) setShowAddModal(false); },
+    adding
+  );
+  const { overlayProps: detailOverlayProps, contentProps: detailContentProps } = useModalDialog(
+    !!detailVisit,
+    () => setDetailVisit(null)
+  );
 
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'super_admin';
@@ -348,11 +349,13 @@ export default function FarmVisitsView() {
       {previewPhoto && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm"
-          onClick={() => setPreviewPhoto(null)}
+          {...previewOverlayProps}
         >
-          <div className="relative max-w-lg w-full mx-4" onClick={e => e.stopPropagation()}>
+          <div className="relative max-w-lg w-full mx-4" {...previewContentProps}>
             <button
+              type="button"
               onClick={() => setPreviewPhoto(null)}
+              aria-label="Close photo preview"
               className="absolute -top-10 right-0 text-white/80 hover:text-white"
             >
               <X size={28} />
@@ -657,8 +660,8 @@ export default function FarmVisitsView() {
       )}
 
       {showAddModal && (
-        <div className="modal-overlay" onClick={() => !adding && setShowAddModal(false)}>
-          <div role="dialog" aria-modal="true" className="modal-content" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" {...addOverlayProps}>
+          <div className="modal-content" {...addContentProps}>
             <div className="modal-header">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center text-primary-600">
@@ -754,8 +757,8 @@ export default function FarmVisitsView() {
       )}
 
       {detailVisit && (
-        <div className="modal-overlay" onClick={() => setDetailVisit(null)}>
-          <div role="dialog" aria-modal="true" className="modal-content max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" {...detailOverlayProps}>
+          <div className="modal-content max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto" {...detailContentProps}>
             <div className="modal-header">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center text-primary-600">

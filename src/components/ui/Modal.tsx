@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { X } from 'lucide-react';
 
@@ -11,6 +11,104 @@ export interface ModalProps {
   description?: string;
   children: React.ReactNode;
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl';
+  isLoading?: boolean;
+}
+
+/**
+ * Shared modal keyboard & initial-focus guard:
+ * - Closes ONLY on Escape (when !isLoading).
+ * - Moves focus into the first editable field on open so background trigger buttons
+ *   or top-right X buttons never accidentally receive a Spacebar press.
+ * - Stops Spacebar keydown from bubbling out of the modal container.
+ */
+export function useModalDialog(
+  isOpen: boolean,
+  onClose: () => void,
+  isLoading: boolean = false
+) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const mouseDownOnBackdropRef = useRef(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const focusTimer = window.setTimeout(() => {
+      const container = dialogRef.current;
+      if (!container) return;
+      const firstInput = container.querySelector<HTMLElement>(
+        'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
+      );
+      if (firstInput) {
+        firstInput.focus({ preventScroll: true });
+      } else if (!container.contains(document.activeElement)) {
+        container.focus({ preventScroll: true });
+      }
+    }, 10);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isLoading) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, isLoading, onClose]);
+
+  const handleOverlayMouseDown = useCallback((e: React.MouseEvent<HTMLElement>) => {
+    mouseDownOnBackdropRef.current = e.target === e.currentTarget;
+  }, []);
+
+  const handleOverlayClick = useCallback(
+    (e: React.MouseEvent<HTMLElement>) => {
+      const shouldClose =
+        !isLoading &&
+        e.target === e.currentTarget &&
+        mouseDownOnBackdropRef.current &&
+        e.detail > 0;
+      mouseDownOnBackdropRef.current = false;
+      if (shouldClose) onClose();
+    },
+    [isLoading, onClose]
+  );
+
+  const handleContentMouseDown = useCallback((e: React.MouseEvent<HTMLElement>) => {
+    mouseDownOnBackdropRef.current = false;
+    e.stopPropagation();
+  }, []);
+
+  const handleContentClick = useCallback((e: React.MouseEvent<HTMLElement>) => {
+    e.stopPropagation();
+  }, []);
+
+  const handleContentKeyDown = useCallback((e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === ' ') {
+      e.stopPropagation();
+    }
+  }, []);
+
+  return {
+    dialogRef,
+    overlayProps: {
+      onMouseDown: handleOverlayMouseDown,
+      onClick: handleOverlayClick,
+    },
+    contentProps: {
+      ref: dialogRef,
+      role: 'dialog' as const,
+      'aria-modal': true,
+      tabIndex: -1,
+      onMouseDown: handleContentMouseDown,
+      onClick: handleContentClick,
+      onKeyDown: handleContentKeyDown,
+    },
+  };
 }
 
 export function Modal({
@@ -20,22 +118,9 @@ export function Modal({
   description,
   children,
   maxWidth = 'lg',
+  isLoading = false,
 }: ModalProps) {
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleKeyDown);
-    }
-
-    return () => {
-      document.body.style.overflow = 'unset';
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen, onClose]);
+  const { overlayProps, contentProps } = useModalDialog(isOpen, onClose, isLoading);
 
   if (!isOpen) return null;
 
@@ -49,19 +134,18 @@ export function Modal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
+      {...overlayProps}
+    >
       {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity animate-fadeIn"
-        onClick={onClose}
-      />
+      <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity animate-fadeIn pointer-events-none" />
 
       {/* Modal Dialog */}
       <div
-        role="dialog"
-        aria-modal="true"
+        {...contentProps}
         className={cn(
-          'relative w-full bg-white rounded-2xl shadow-2xl border border-slate-200/80 z-10 overflow-hidden transform transition-all animate-scaleUp my-8',
+          'relative w-full bg-white rounded-2xl shadow-2xl border border-slate-200/80 z-10 overflow-hidden transform transition-all animate-scaleUp my-8 focus:outline-none',
           maxWidths[maxWidth]
         )}
       >
@@ -77,7 +161,9 @@ export function Modal({
               )}
             </div>
             <button
+              type="button"
               onClick={onClose}
+              disabled={isLoading}
               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
               aria-label="Close modal"
             >
