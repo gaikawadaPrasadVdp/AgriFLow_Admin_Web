@@ -26,6 +26,19 @@ export const warehouseService = {
     });
   },
 
+  async updateWarehouse(warehouseId, whData) {
+    const payload = {};
+    if (whData.name !== undefined) payload.name = whData.name;
+    if (whData.address !== undefined) payload.address = whData.address;
+    if (whData.total_capacity_kg !== undefined) payload.total_capacity_kg = parseFloat(whData.total_capacity_kg);
+    if (whData.is_active !== undefined) payload.is_active = Boolean(whData.is_active);
+    return await apiClient.patch(API_ENDPOINTS.WAREHOUSES.BY_ID(warehouseId), payload);
+  },
+
+  async deleteWarehouse(warehouseId) {
+    return await apiClient.delete(API_ENDPOINTS.WAREHOUSES.BY_ID(warehouseId));
+  },
+
   async addInventory(warehouseId, inventoryData) {
     const { grain_type, quantity_kg } = inventoryData;
     return await apiClient.post(API_ENDPOINTS.WAREHOUSES.INVENTORY(warehouseId), {
@@ -68,6 +81,10 @@ export const warehouseService = {
       status: slotData.status || undefined,
       capacity_kg: (slotData.capacity_kg || slotData.total_capacity_kg) ? parseFloat(slotData.capacity_kg || slotData.total_capacity_kg) : undefined
     });
+  },
+
+  async deleteSlot(slotId) {
+    return await apiClient.delete(API_ENDPOINTS.WAREHOUSE_SLOTS.BY_ID(slotId));
   }
 };
 

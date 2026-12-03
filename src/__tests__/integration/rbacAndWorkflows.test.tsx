@@ -35,6 +35,10 @@ vi.mock('react-i18next', () => ({
     t: (_k: string, fallback?: string) => fallback || _k,
     i18n: { language: 'en', changeLanguage: vi.fn() },
   }),
+  initReactI18next: {
+    type: '3rdParty',
+    init: () => {},
+  },
 }));
 
 vi.mock('@/context/AuthContext', () => ({

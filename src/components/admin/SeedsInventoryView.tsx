@@ -9,6 +9,8 @@ import { useAuth } from '@/context/AuthContext';
 import { CACHE_TIMES } from '@/lib/queryConfig';
 import { Package, Plus, X, CheckCircle, Edit, Search, Trash2, ImagePlus } from 'lucide-react';
 import toast from 'react-hot-toast';
+import validators from '@/utils/validators';
+import FieldError from '@/components/shared/FieldError';
 import { ConfirmDialog, ListSkeleton, PaginationBar, SortableTh, TableSkeleton, Tooltip } from '@/components/ui';
 import { usePagination, paginateArray, sortArray } from '@/hooks/usePagination';
 
@@ -27,6 +29,7 @@ export default function SeedsInventoryView() {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
   const [deleting, setDeleting] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -77,7 +80,7 @@ export default function SeedsInventoryView() {
   });
   const warehouses = Array.isArray(warehousesData) ? warehousesData : (warehousesData?.warehouses || []);
 
-  const openAdd = () => { setForm(defaultForm); setInitialForm(defaultForm); setShowModal(true); };
+  const openAdd = () => { setForm(defaultForm); setInitialForm(defaultForm); setFieldErrors({}); setShowModal(true); };
   const openEdit = (s: any) => {
     const editState = {
       ...s,
@@ -87,6 +90,7 @@ export default function SeedsInventoryView() {
     };
     setForm(editState);
     setInitialForm(editState);
+    setFieldErrors({});
     setShowModal(true);
   };
 
@@ -113,16 +117,12 @@ export default function SeedsInventoryView() {
     const trimmedName = (form.name || '').trim();
     const price = parseFloat(form.price_per_kg as any);
     const stockQtl = parseFloat(form.stock_kg as any);
-    if (!trimmedName || trimmedName.length < 2) {
-      toast.error('Seed name must be at least 2 characters');
-      return;
-    }
-    if (isNaN(price) || price <= 0) {
-      toast.error('Price per kg must be greater than 0');
-      return;
-    }
-    if (isNaN(stockQtl) || stockQtl < 0) {
-      toast.error('Stock quantity must be 0 or greater');
+    const nameErr = validators.seedName(trimmedName);
+    const priceErr = validators.positiveNumber(form.price_per_kg, null, 'Price per kg');
+    const stockErr = isNaN(stockQtl) || stockQtl < 0 ? 'Stock quantity must be 0 or greater' : null;
+    setFieldErrors({ name: nameErr, price_per_kg: priceErr, stock_kg: stockErr });
+    if (nameErr || priceErr || stockErr) {
+      toast.error(nameErr || priceErr || stockErr || 'Please fix form errors');
       return;
     }
     setSaving(true);
@@ -322,7 +322,8 @@ export default function SeedsInventoryView() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="label">{t("seed_name")} *</label>
-                  <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} className="input-field" required />
+                  <input value={form.name} onChange={e => { setForm(f => ({ ...f, name: e.target.value })); setFieldErrors(prev => ({ ...prev, name: null })); }} onBlur={() => setFieldErrors(prev => ({ ...prev, name: validators.seedName((form.name || '').trim()) }))} className={`input-field ${fieldErrors.name ? 'border-red-400 ring-1 ring-red-200' : ''}`} required />
+                  <FieldError error={fieldErrors.name} />
                 </div>
                 <div>
                   <label className="label">{t("variety")}</label>
@@ -335,14 +336,20 @@ export default function SeedsInventoryView() {
                   <input
                     type="number"
                     value={form.price_per_kg}
-                    onChange={e => setForm(f => ({ ...f, price_per_kg: e.target.value }))}
-                    className="input-field"
+                    onChange={e => { setForm(f => ({ ...f, price_per_kg: e.target.value })); setFieldErrors(prev => ({ ...prev, price_per_kg: null })); }}
+                    onBlur={() => setFieldErrors(prev => ({ ...prev, price_per_kg: validators.positiveNumber(form.price_per_kg, null, 'Price per kg') }))}
+                    className={`input-field ${fieldErrors.price_per_kg ? 'border-red-400 ring-1 ring-red-200' : ''}`}
                     step="0.5"
                     min="1"
                     required
                   />
+                  <FieldError error={fieldErrors.price_per_kg} />
                 </div>
-                <div><label className="label">{t("stock_qtl", "Stock (Quintals)")} *</label><input type="number" value={form.stock_kg} onChange={e => setForm(f => ({ ...f, stock_kg: e.target.value }))} className="input-field" step="0.1" min="0.1" required /></div>
+                <div>
+                  <label className="label">{t("stock_qtl", "Stock (Quintals)")} *</label>
+                  <input type="number" value={form.stock_kg} onChange={e => { setForm(f => ({ ...f, stock_kg: e.target.value })); setFieldErrors(prev => ({ ...prev, stock_kg: null })); }} onBlur={() => { const s = parseFloat(form.stock_kg as any); setFieldErrors(prev => ({ ...prev, stock_kg: isNaN(s) || s < 0 ? 'Stock quantity must be 0 or greater' : null })); }} className={`input-field ${fieldErrors.stock_kg ? 'border-red-400 ring-1 ring-red-200' : ''}`} step="0.1" min="0" required />
+                  <FieldError error={fieldErrors.stock_kg} />
+                </div>
                 <div>
                   <label className="label">{t("warehouse", "Warehouse")}</label>
                   <div className="border border-gray-200 rounded-xl p-3 max-h-36 overflow-y-auto space-y-2">

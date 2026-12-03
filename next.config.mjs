@@ -11,7 +11,7 @@ const nextConfig = {
     ignoreBuildErrors: false,
   },
   async rewrites() {
-    const backendUrl = (process.env.BACKEND_API_URL || 'https://agriflow-backend-t8o4.onrender.com').replace(/\/+$/, '');
+    const backendUrl = (process.env.BACKEND_API_URL || 'https://agriflow-backend-b0jn.onrender.com').replace(/\/+$/, '');
     return [
       {
         source: '/api/v1/:path*',

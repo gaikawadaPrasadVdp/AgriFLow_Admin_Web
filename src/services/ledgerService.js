@@ -56,8 +56,15 @@ export const ledgerService = {
     };
   },
 
-  async createTransaction() {
-    throw new Error('Direct transaction creation is disabled; transactions are recorded through FastAPI seed purchases and grain sale payouts.');
+  async createTransaction(txData) {
+    return await apiClient.post(API_ENDPOINTS.TRANSACTIONS.LIST, {
+      farmer_id: txData.farmer_id,
+      amount: parseFloat(txData.amount),
+      direction: txData.direction,
+      reference_type: txData.reference_type || 'billing',
+      description: txData.description?.trim() || undefined,
+      status: txData.status || 'pending',
+    });
   },
 
   async updateTransaction() {

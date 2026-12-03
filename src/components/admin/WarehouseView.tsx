@@ -5,13 +5,13 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import warehouseService from '@/services/warehouseService';
 import { CACHE_TIMES } from '@/lib/queryConfig';
-import { Warehouse, Plus, X, CheckCircle, PackageSearch } from 'lucide-react';
+import { Warehouse, Plus, X, CheckCircle, PackageSearch, Edit3, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
 import { useAuth } from '@/context/AuthContext';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
-import { CardSkeleton, PaginationBar, Skeleton } from '@/components/ui';
+import { CardSkeleton, ConfirmDialog, PaginationBar, Skeleton } from '@/components/ui';
 import { usePagination, paginateArray, sortArray } from '@/hooks/usePagination';
 
 export default function WarehouseView() {
@@ -20,8 +20,13 @@ export default function WarehouseView() {
   const queryClient = useQueryClient();
   const { page, pageSize, sort, order, setPage, setPageSize, setSortOrder } = usePagination(10, 'name', 'asc');
   const [showModal, setShowModal] = useState(false);
+  const [editingWarehouse, setEditingWarehouse] = useState<any>(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ name: '', address: '', total_capacity_kg: '' });
+  const [form, setForm] = useState({ name: '', address: '', total_capacity_kg: '', is_active: true });
+  const [deleteWhTarget, setDeleteWhTarget] = useState<any>(null);
+  const [deletingWh, setDeletingWh] = useState(false);
+  const [deleteSlotTarget, setDeleteSlotTarget] = useState<any>(null);
+  const [deletingSlot, setDeletingSlot] = useState(false);
   const [selectedInventory, setSelectedInventory] = useState<any>(null);
   const [showInvModal, setShowInvModal] = useState(false);
   const [invForm, setInvForm] = useState({ grain_type: 'Rice', custom_type: '', quantity_kg: '' });
@@ -84,21 +89,95 @@ export default function WarehouseView() {
     });
   }, [warehouses]);
 
+  const canManageCatalog = user?.role === 'super_admin' || user?.role === 'admin';
+
+  const openCreateWarehouse = () => {
+    setEditingWarehouse(null);
+    setForm({ name: '', address: '', total_capacity_kg: '', is_active: true });
+    setFieldErrors({});
+    setShowModal(true);
+  };
+
+  const openEditWarehouse = (w: any) => {
+    setEditingWarehouse(w);
+    setForm({
+      name: w.name || '',
+      address: w.address || '',
+      total_capacity_kg: String(kgToQuintals(w.total_capacity_kg || 0, 2)),
+      is_active: w.is_active !== false,
+    });
+    setFieldErrors({});
+    setShowModal(true);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name || !form.address || !form.total_capacity_kg) return toast.error('All fields are required');
-    if (hasErrors) return;
+    const nameErr = validators.warehouseName(form.name);
+    const addrErr = validators.address(form.address);
+    const capErr = validators.positiveNumber(form.total_capacity_kg, null, 'Capacity');
+    setFieldErrors(prev => ({
+      ...prev,
+      warehouse_name: nameErr,
+      warehouse_address: addrErr,
+      warehouse_total_capacity_kg: capErr,
+    }));
+    if (nameErr || addrErr || capErr) {
+      toast.error(nameErr || addrErr || capErr || 'Please fix form errors');
+      return;
+    }
     setSaving(true);
     try {
-      await warehouseService.createWarehouse({
-        ...form,
-        total_capacity_kg: quintalsToKg(form.total_capacity_kg)
-      });
-      toast.success(t('warehouse_created'));
+      const payload = {
+        name: form.name.trim(),
+        address: form.address.trim(),
+        total_capacity_kg: quintalsToKg(form.total_capacity_kg),
+        is_active: form.is_active,
+      };
+      if (editingWarehouse) {
+        await warehouseService.updateWarehouse(editingWarehouse.id, payload);
+        toast.success(t('warehouse_updated', 'Warehouse updated successfully'));
+      } else {
+        await warehouseService.createWarehouse(payload);
+        toast.success(t('warehouse_created'));
+      }
       setShowModal(false);
+      setEditingWarehouse(null);
       queryClient.invalidateQueries({ queryKey: ['admin-warehouses'] });
-    } catch (err: any) { toast.error(err.message || t('failed_to_create') || 'Failed to create'); }
+    } catch (err: any) { toast.error(err.message || t('failed_to_create') || 'Failed to save warehouse'); }
     finally { setSaving(false); }
+  };
+
+  const handleDeleteWarehouse = async () => {
+    if (!deleteWhTarget) return;
+    setDeletingWh(true);
+    try {
+      await warehouseService.deleteWarehouse(deleteWhTarget.id);
+      toast.success(t('warehouse_deleted', 'Warehouse deleted successfully'));
+      if (selectedInventory?.id === deleteWhTarget.id) {
+        setSelectedInventory(null);
+      }
+      setDeleteWhTarget(null);
+      queryClient.invalidateQueries({ queryKey: ['admin-warehouses'] });
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to delete warehouse');
+    } finally {
+      setDeletingWh(false);
+    }
+  };
+
+  const handleDeleteSlot = async () => {
+    if (!deleteSlotTarget || !selectedInventory) return;
+    setDeletingSlot(true);
+    try {
+      await warehouseService.deleteSlot(deleteSlotTarget.id);
+      toast.success(t('slot_deleted', 'Time slot deleted'));
+      setDeleteSlotTarget(null);
+      queryClient.invalidateQueries({ queryKey: ['admin-warehouse-slots', selectedInventory.id] });
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to delete time slot');
+    } finally {
+      setDeletingSlot(false);
+    }
   };
 
   const handleAddInventory = async (e: React.FormEvent) => {
@@ -176,8 +255,8 @@ export default function WarehouseView() {
             <option value="current_load_kg:desc">Sort: Highest Load</option>
             <option value="total_capacity_kg:desc">Sort: Highest Capacity</option>
           </select>
-          {(user?.role === 'super_admin' || user?.role === 'admin') && (
-            <button onClick={() => { setForm({ name: '', address: '', total_capacity_kg: '' }); setFieldErrors({}); setShowModal(true); }} className="btn-primary flex items-center gap-2">
+          {canManageCatalog && (
+            <button onClick={openCreateWarehouse} className="btn-primary flex items-center gap-2">
               <Plus size={16} />{t('add_warehouse')}
             </button>
           )}
@@ -200,10 +279,35 @@ export default function WarehouseView() {
                   <div key={w.id} className={`glass-card p-5 cursor-pointer transition-all ${selectedInventory?.id === w.id ? 'ring-2 ring-primary-500' : 'hover:-translate-y-1 hover:shadow-lg'}`} onClick={() => setSelectedInventory(w)}>
                     <div className="flex justify-between items-start mb-4">
                       <div>
-                        <h3 className="font-bold text-gray-800 text-lg">{w.name}</h3>
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-bold text-gray-800 text-lg">{w.name}</h3>
+                          {w.is_active === false && <span className="badge badge-gray text-[10px]">Inactive</span>}
+                        </div>
                         <p className="text-xs text-gray-500">{w.address}</p>
                       </div>
-                      <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center"><Warehouse size={20} className="text-blue-500" /></div>
+                      <div className="flex items-center gap-1.5">
+                        {canManageCatalog && (
+                          <>
+                            <button
+                              type="button"
+                              aria-label={`Edit ${w.name}`}
+                              onClick={(e) => { e.stopPropagation(); openEditWarehouse(w); }}
+                              className="p-2 rounded-lg text-gray-500 hover:text-primary-600 hover:bg-primary-50 transition-colors"
+                            >
+                              <Edit3 size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${w.name}`}
+                              onClick={(e) => { e.stopPropagation(); setDeleteWhTarget(w); }}
+                              className="p-2 rounded-lg text-gray-500 hover:text-red-600 hover:bg-red-50 transition-colors"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </>
+                        )}
+                        <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center"><Warehouse size={20} className="text-blue-500" /></div>
+                      </div>
                     </div>
                     <div className="warehouse-bar mb-2">
                       <div className={pct > 80 ? 'warehouse-fill-red' : pct > 60 ? 'warehouse-fill-yellow' : 'warehouse-fill-green'} style={{ width: `${Math.min(pct, 100)}%` }} />
@@ -290,9 +394,21 @@ export default function WarehouseView() {
                             </div>
                             <p className="text-xs text-gray-500">{slot.start_time} - {slot.end_time}</p>
                           </div>
-                          <div className="text-right">
-                            <p className="font-bold text-gray-800">{kgToQuintals(booked, 1)} / {kgToQuintals(capacity, 1)} Quintals</p>
-                            <p className="text-[10px] text-gray-500">{pct.toFixed(1)}% booked</p>
+                          <div className="flex items-center gap-3">
+                            <div className="text-right">
+                              <p className="font-bold text-gray-800">{kgToQuintals(booked, 1)} / {kgToQuintals(capacity, 1)} Quintals</p>
+                              <p className="text-[10px] text-gray-500">{pct.toFixed(1)}% booked</p>
+                            </div>
+                            {canManageCatalog && (
+                              <button
+                                type="button"
+                                aria-label={`Delete slot ${slot.slot_date} ${slot.start_time}`}
+                                onClick={() => setDeleteSlotTarget(slot)}
+                                className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
                           </div>
                         </div>
                       );
@@ -311,11 +427,11 @@ export default function WarehouseView() {
       </div>
 
       {showModal && (
-        <div className="modal-overlay" onClick={() => { setFieldErrors({}); setShowModal(false); }}>
+        <div className="modal-overlay" onClick={() => { setFieldErrors({}); setEditingWarehouse(null); setShowModal(false); }}>
           <div role="dialog" aria-modal="true" className="modal-content" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
-              <div className="flex items-center gap-3"><div className="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center"><Warehouse size={20} className="text-blue-600" /></div><div><h3 className="font-bold text-gray-800">{t("add_warehouse")}</h3></div></div>
-              <button type="button" onClick={() => { setFieldErrors({}); setShowModal(false); }} aria-label="Close warehouse modal" className="btn-icon"><X size={18} /></button>
+              <div className="flex items-center gap-3"><div className="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center"><Warehouse size={20} className="text-blue-600" /></div><div><h3 className="font-bold text-gray-800">{editingWarehouse ? t('edit_warehouse', 'Edit Warehouse') : t('add_warehouse')}</h3></div></div>
+              <button type="button" onClick={() => { setFieldErrors({}); setEditingWarehouse(null); setShowModal(false); }} aria-label="Close warehouse modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form id="warehouse-form" onSubmit={handleSubmit} noValidate className="modal-body space-y-4">
               <div>
@@ -330,12 +446,23 @@ export default function WarehouseView() {
               </div>
               <div>
                 <label className="label">Total Capacity (Quintals) *</label>
-                <input type="number" value={form.total_capacity_kg} onChange={e => { setForm(f => ({ ...f, total_capacity_kg: e.target.value })); setFieldErrors(prev => ({...prev, warehouse_total_capacity_kg: null}))}} onBlur={() => validateField('warehouse', 'total_capacity_kg', form.total_capacity_kg)} className={`input-field ${fieldErrors.warehouse_total_capacity_kg ? 'border-red-400 ring-1 ring-red-200' : ''}`} min="1" step="1" placeholder="e.g. 100" required />
+                <input type="number" value={form.total_capacity_kg} onChange={e => { setForm(f => ({ ...f, total_capacity_kg: e.target.value })); setFieldErrors(prev => ({...prev, warehouse_total_capacity_kg: null}))}} onBlur={() => validateField('warehouse', 'total_capacity_kg', form.total_capacity_kg)} className={`input-field ${fieldErrors.warehouse_total_capacity_kg ? 'border-red-400 ring-1 ring-red-200' : ''}`} min="1" step="0.1" placeholder="e.g. 100" required />
                 <FieldError error={fieldErrors.warehouse_total_capacity_kg} />
               </div>
+              {editingWarehouse && (
+                <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={form.is_active}
+                    onChange={e => setForm(f => ({ ...f, is_active: e.target.checked }))}
+                    className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                  />
+                  <span>Warehouse Active</span>
+                </label>
+              )}
             </form>
             <div className="modal-footer">
-              <button onClick={() => { setForm({ name: '', address: '', total_capacity_kg: '' }); setFieldErrors({}); setShowModal(false); }} className="btn-ghost">{t("cancel")}</button>
+              <button type="button" onClick={() => { setForm({ name: '', address: '', total_capacity_kg: '', is_active: true }); setEditingWarehouse(null); setFieldErrors({}); setShowModal(false); }} className="btn-ghost">{t("cancel")}</button>
               <button type="submit" form="warehouse-form" disabled={saving || hasErrors} className="btn-primary flex items-center gap-2">
                 {saving ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <CheckCircle size={16} />}{saving ? t('saving') : t('save_warehouse')}
               </button>
@@ -426,6 +553,27 @@ export default function WarehouseView() {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        isOpen={!!deleteWhTarget}
+        title="Delete Warehouse"
+        description={`Are you sure you want to delete "${deleteWhTarget?.name}"? This action cannot be undone.`}
+        confirmLabel="Delete"
+        variant="danger"
+        isLoading={deletingWh}
+        onConfirm={handleDeleteWarehouse}
+        onCancel={() => setDeleteWhTarget(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={!!deleteSlotTarget}
+        title="Delete Time Slot"
+        description={`Delete time slot on ${deleteSlotTarget?.slot_date} (${deleteSlotTarget?.start_time} - ${deleteSlotTarget?.end_time})?`}
+        confirmLabel="Delete"
+        variant="danger"
+        isLoading={deletingSlot}
+        onConfirm={handleDeleteSlot}
+        onCancel={() => setDeleteSlotTarget(null)}
+      />
     </div>
   );
 }

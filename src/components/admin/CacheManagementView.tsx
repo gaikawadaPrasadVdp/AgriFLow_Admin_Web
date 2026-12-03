@@ -45,7 +45,7 @@ export default function CacheManagementView() {
     return (
       <div className="glass-card p-10 text-center space-y-2 text-gray-500">
         <Shield size={32} className="mx-auto text-gray-300" />
-        <p className="font-semibold text-gray-700">{t('cache_restricted')}</p>
+        <p className="font-semibold text-gray-700">{t('cache_restricted', 'Restricted to Super Admins')}</p>
       </div>
     );
   }

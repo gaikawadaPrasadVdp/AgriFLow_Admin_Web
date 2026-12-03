@@ -48,7 +48,6 @@ export default function ManagerProfileView() {
 
       const updatedUser = { ...user, name: editName.trim(), email: editEmail.trim() || user?.email };
       setUser(updatedUser);
-      sessionStorage.setItem('agro_user', JSON.stringify(updatedUser));
 
       setEditMode(false);
       setEditSuccess(true);

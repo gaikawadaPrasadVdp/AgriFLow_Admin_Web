@@ -4,9 +4,12 @@ import { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import ledgerService from '@/services/ledgerService';
+import adminService from '@/services/adminService';
 import { useAuth } from '@/context/AuthContext';
-import { FileText, Search, Printer, CheckCircle, IndianRupee } from 'lucide-react';
+import { FileText, Search, Printer, CheckCircle, IndianRupee, Plus, X } from 'lucide-react';
 import toast from 'react-hot-toast';
+import validators from '@/utils/validators';
+import FieldError from '@/components/shared/FieldError';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip, ListSkeleton } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
@@ -31,7 +34,27 @@ export default function BillingView() {
   const [refFilter, setRefFilter] = useState('all');
   const [payingId, setPayingId] = useState<string | null>(null);
   const [confirmPayTx, setConfirmPayTx] = useState<any>(null);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [creatingTx, setCreatingTx] = useState(false);
+  const [txForm, setTxForm] = useState({
+    farmer_id: '',
+    amount: '',
+    direction: 'credit',
+    reference_type: 'billing',
+    status: 'pending',
+    description: '',
+  });
+  const [txErrors, setTxErrors] = useState<Record<string, string | null>>({});
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
+
+  const { data: farmersData = [] } = useQuery<any[]>({
+    queryKey: ['billing-farmers-select'],
+    queryFn: async () => {
+      const res = await adminService.getFarmers({ page_size: 100 });
+      return Array.isArray(res) ? res : (res?.farmers || res?.data || []);
+    },
+    enabled: showCreateModal,
+  });
 
   const { data: txResult, isLoading: txLoading, isFetching, isError, refetch } = useQuery<any>({
     queryKey: ['admin-billing-tx', page, pageSize, refFilter, search, sort, order],
@@ -51,6 +74,40 @@ export default function BillingView() {
     const pendingCount = transactions.filter((t) => t.status === 'pending').length;
     return { collected, paidOut, pendingCount };
   }, [transactions]);
+
+  const handleCreateTransaction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const farmerErr = !txForm.farmer_id ? 'Please select a farmer' : null;
+    const amountErr = validators.positiveNumber(txForm.amount, null, 'Amount');
+    const descErr = txForm.description.length > 1000 ? 'Description must be under 1000 characters' : null;
+    setTxErrors({ farmer_id: farmerErr, amount: amountErr, description: descErr });
+    if (farmerErr || amountErr || descErr) {
+      toast.error(farmerErr || amountErr || descErr || 'Please fix form errors');
+      return;
+    }
+    setCreatingTx(true);
+    try {
+      await ledgerService.createTransaction({
+        farmer_id: txForm.farmer_id,
+        amount: parseFloat(txForm.amount),
+        direction: txForm.direction,
+        reference_type: txForm.reference_type,
+        status: txForm.status,
+        description: txForm.description.trim() || undefined,
+      });
+      toast.success(t('transaction_created', 'Transaction logged successfully'));
+      setShowCreateModal(false);
+      setTxForm({ farmer_id: '', amount: '', direction: 'credit', reference_type: 'billing', status: 'pending', description: '' });
+      setTxErrors({});
+      queryClient.invalidateQueries({ queryKey: ['admin-billing-tx'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to log transaction');
+    } finally {
+      setCreatingTx(false);
+    }
+  };
 
   const handleMarkPaid = async () => {
     if (!confirmPayTx) return;
@@ -184,6 +241,15 @@ export default function BillingView() {
           <h1 className="page-title">Billing &amp; Invoices</h1>
           <p className="page-subtitle">Official FastAPI transaction invoices from Seed Purchases, Grain Sale payouts, and Billing records</p>
         </div>
+        {(isSuperAdmin || user?.role === 'admin') && (
+          <button
+            type="button"
+            onClick={() => { setTxErrors({}); setShowCreateModal(true); }}
+            className="btn-primary flex items-center gap-2"
+          >
+            <Plus size={16} /> Log Transaction
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
@@ -397,6 +463,111 @@ export default function BillingView() {
           isFetching={isFetching}
         />
       </div>
+
+      {showCreateModal && (
+        <div className="modal-overlay" onClick={() => { if (!creatingTx) { setShowCreateModal(false); setTxErrors({}); } }}>
+          <div role="dialog" aria-modal="true" className="modal-content" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center"><IndianRupee size={20} className="text-primary-600" /></div>
+                <div>
+                  <h3 className="font-bold text-gray-800">Log Transaction</h3>
+                  <p className="text-xs text-gray-500">Record a direct billing receipt or farmer payout</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => { setShowCreateModal(false); setTxErrors({}); }} aria-label="Close log transaction modal" className="btn-icon"><X size={18} /></button>
+            </div>
+            <form id="log-tx-form" onSubmit={handleCreateTransaction} noValidate className="modal-body space-y-4">
+              <div>
+                <label className="label">Farmer *</label>
+                <select
+                  value={txForm.farmer_id}
+                  onChange={e => { setTxForm(f => ({ ...f, farmer_id: e.target.value })); setTxErrors(prev => ({ ...prev, farmer_id: null })); }}
+                  className={`input-field ${txErrors.farmer_id ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                  required
+                >
+                  <option value="">Select a farmer...</option>
+                  {farmersData.map((f: any) => (
+                    <option key={f.id} value={f.id}>{f.name} ({f.phone})</option>
+                  ))}
+                </select>
+                <FieldError error={txErrors.farmer_id} />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="label">Direction *</label>
+                  <select
+                    value={txForm.direction}
+                    onChange={e => setTxForm(f => ({ ...f, direction: e.target.value }))}
+                    className="input-field"
+                  >
+                    <option value="credit">Credit (Payout to Farmer)</option>
+                    <option value="debit">Debit (Receipt from Farmer)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="label">Reference Type *</label>
+                  <select
+                    value={txForm.reference_type}
+                    onChange={e => setTxForm(f => ({ ...f, reference_type: e.target.value }))}
+                    className="input-field"
+                  >
+                    <option value="billing">Billing</option>
+                    <option value="seed_purchase">Seed Purchase</option>
+                    <option value="grain_sale">Grain Sale</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="label">Amount (₹) *</label>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={txForm.amount}
+                    onChange={e => { setTxForm(f => ({ ...f, amount: e.target.value })); setTxErrors(prev => ({ ...prev, amount: null })); }}
+                    onBlur={() => setTxErrors(prev => ({ ...prev, amount: validators.positiveNumber(txForm.amount, null, 'Amount') }))}
+                    className={`input-field ${txErrors.amount ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    placeholder="e.g. 2500"
+                    required
+                  />
+                  <FieldError error={txErrors.amount} />
+                </div>
+                <div>
+                  <label className="label">Status</label>
+                  <select
+                    value={txForm.status}
+                    onChange={e => setTxForm(f => ({ ...f, status: e.target.value }))}
+                    className="input-field"
+                  >
+                    <option value="pending">Pending</option>
+                    <option value="completed">Completed</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="label">Description (Optional)</label>
+                <textarea
+                  rows={2}
+                  value={txForm.description}
+                  onChange={e => { setTxForm(f => ({ ...f, description: e.target.value })); setTxErrors(prev => ({ ...prev, description: null })); }}
+                  className={`input-field ${txErrors.description ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                  placeholder="Optional invoice or payment note..."
+                />
+                <FieldError error={txErrors.description} />
+              </div>
+            </form>
+            <div className="modal-footer">
+              <button type="button" onClick={() => { setShowCreateModal(false); setTxErrors({}); }} className="btn-ghost">Cancel</button>
+              <button type="submit" form="log-tx-form" disabled={creatingTx} className="btn-primary flex items-center gap-2">
+                {creatingTx ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <CheckCircle size={16} />}
+                {creatingTx ? 'Saving...' : 'Log Transaction'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ConfirmDialog
         isOpen={!!confirmPayTx}

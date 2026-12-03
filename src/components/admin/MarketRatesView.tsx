@@ -8,6 +8,8 @@ import marketService from '@/services/marketService';
 import { CACHE_TIMES } from '@/lib/queryConfig';
 import { TrendingUp, Plus, X, CheckCircle, Edit, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
+import validators from '@/utils/validators';
+import FieldError from '@/components/shared/FieldError';
 import { GridSkeleton, PaginationBar, Tooltip } from '@/components/ui';
 import { usePagination, paginateArray } from '@/hooks/usePagination';
 
@@ -24,6 +26,7 @@ export default function MarketRatesView() {
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, setSortOrder } = usePagination(9, 'crop', 'asc');
   const [form, setForm] = useState({ id: null as string | null, crop_type: 'Rice', grade: 'A', price_per_kg: '' });
   const [bulkPrices, setBulkPrices] = useState({ A: '', B: '', C: '' });
+  const [rateErrors, setRateErrors] = useState<Record<string, string | null>>({});
 
   useEffect(() => {
     if (!showModal) return;
@@ -40,23 +43,32 @@ export default function MarketRatesView() {
     ...CACHE_TIMES.LONG
   });
 
-  const openAdd = () => { setForm({ id: null, crop_type: 'Rice', grade: 'A', price_per_kg: '' }); setBulkPrices({ A: '', B: '', C: '' }); setShowModal(true); };
-  const openEdit = (r: any) => { setForm({ ...r }); setShowModal(true); };
+  const openAdd = () => { setForm({ id: null, crop_type: 'Rice', grade: 'A', price_per_kg: '' }); setBulkPrices({ A: '', B: '', C: '' }); setRateErrors({}); setShowModal(true); };
+  const openEdit = (r: any) => { setForm({ ...r }); setRateErrors({}); setShowModal(true); };
 
   const today = new Date().toISOString().split('T')[0];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (form.id) {
-      const price = parseFloat(form.price_per_kg);
-      if (isNaN(price) || price <= 0) { toast.error('Enter a valid price greater than 0'); return; }
+      const priceErr = validators.positiveNumber(form.price_per_kg, null, 'Price per kg');
+      setRateErrors({ price_per_kg: priceErr });
+      if (priceErr) { toast.error(priceErr); return; }
     } else {
       const entries = GRADES.filter(g => bulkPrices[g] !== '');
-      if (!entries.length) { toast.error('Enter at least one grade price'); return; }
-      for (const g of entries) {
-        const price = parseFloat(bulkPrices[g]);
-        if (isNaN(price) || price <= 0) { toast.error(`Grade ${g} price must be greater than 0`); return; }
+      if (!entries.length) {
+        setRateErrors({ bulk: 'Enter at least one grade price' });
+        toast.error('Enter at least one grade price');
+        return;
       }
+      const nextErrors: Record<string, string | null> = {};
+      for (const g of entries) {
+        const err = validators.positiveNumber(bulkPrices[g], null, `Grade ${g} price`);
+        if (err) nextErrors[g] = err;
+      }
+      setRateErrors(nextErrors);
+      const firstErr = Object.values(nextErrors).find(Boolean);
+      if (firstErr) { toast.error(firstErr); return; }
     }
     setSaving(true);
     try {
@@ -210,17 +222,44 @@ export default function MarketRatesView() {
               {form.id ? (
                 <div>
                   <label className="label">{t("price_per_kg")} ({t('grade')} {form.grade}) *</label>
-                  <input type="number" value={form.price_per_kg} onChange={e => setForm(f => ({ ...f, price_per_kg: e.target.value }))} className="input-field" step="0.5" min="0.5" required />
+                  <input
+                    type="number"
+                    value={form.price_per_kg}
+                    onChange={e => { setForm(f => ({ ...f, price_per_kg: e.target.value })); setRateErrors(prev => ({ ...prev, price_per_kg: null })); }}
+                    onBlur={() => setRateErrors(prev => ({ ...prev, price_per_kg: validators.positiveNumber(form.price_per_kg, null, 'Price per kg') }))}
+                    className={`input-field ${rateErrors.price_per_kg ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    step="0.5"
+                    min="0.5"
+                    required
+                  />
+                  <FieldError error={rateErrors.price_per_kg} />
                 </div>
               ) : (
                 <div className="space-y-3">
                   <label className="label">{t("price_per_kg")} *</label>
                   {GRADES.map(g => (
-                    <div key={g} className="flex items-center gap-3">
-                      <span className={`w-16 text-center text-xs font-bold px-2 py-1 rounded-full ${g === 'A' ? 'bg-green-100 text-green-700' : g === 'B' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-600'}`}>{t('grade')} {g}</span>
-                      <input type="number" value={bulkPrices[g]} onChange={e => setBulkPrices(p => ({ ...p, [g]: e.target.value }))} placeholder="₹ per kg" className="input-field flex-1" step="0.5" min="0.5" />
+                    <div key={g}>
+                      <div className="flex items-center gap-3">
+                        <span className={`w-16 text-center text-xs font-bold px-2 py-1 rounded-full ${g === 'A' ? 'bg-green-100 text-green-700' : g === 'B' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-600'}`}>{t('grade')} {g}</span>
+                        <input
+                          type="number"
+                          value={bulkPrices[g]}
+                          onChange={e => { setBulkPrices(p => ({ ...p, [g]: e.target.value })); setRateErrors(prev => ({ ...prev, [g]: null, bulk: null })); }}
+                          onBlur={() => {
+                            if (bulkPrices[g] !== '') {
+                              setRateErrors(prev => ({ ...prev, [g]: validators.positiveNumber(bulkPrices[g], null, `Grade ${g} price`) }));
+                            }
+                          }}
+                          placeholder="₹ per kg"
+                          className={`input-field flex-1 ${rateErrors[g] ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                          step="0.5"
+                          min="0.5"
+                        />
+                      </div>
+                      <FieldError error={rateErrors[g]} />
                     </div>
                   ))}
+                  <FieldError error={rateErrors.bulk} />
                 </div>
               )}
             </form>

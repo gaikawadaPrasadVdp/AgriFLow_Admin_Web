@@ -71,6 +71,7 @@ export const API_ENDPOINTS = {
   // Warehouses
   WAREHOUSES: {
     LIST_CREATE: '/warehouses',
+    BY_ID: (id: string) => `/warehouses/${id}`,
     INVENTORY: (id: string) => `/warehouses/${id}/inventory`,
     SLOTS: (id: string) => `/warehouses/${id}/slots`,
   },
