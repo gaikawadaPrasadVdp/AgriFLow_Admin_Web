@@ -13,7 +13,7 @@ export default function HelpFaqPage() {
   const faqs = [
     {
       q: 'How do I register as a farmer on AgriFlow?',
-      a: 'Click "Register as Farmer" at the top of the page. Enter your full name, 10-digit mobile number, and password. You will receive an instant SMS OTP to verify your phone number. Once verified, your farmer account is activated immediately.',
+      a: 'Click "Enquire Now" at the top of the page (or register directly on the Farmer Portal). Our regional manager or administrator reviews your details and activates your farmer account.',
     },
     {
       q: 'How can I buy certified seeds?',
