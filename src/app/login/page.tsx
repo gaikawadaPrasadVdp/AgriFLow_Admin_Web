@@ -1,13 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/context/AuthContext';
-import { Eye, EyeOff, Lock, ArrowRight, AlertTriangle, Phone } from 'lucide-react';
+import { Eye, EyeOff, Lock, ArrowRight, Phone } from 'lucide-react';
 import toast from 'react-hot-toast';
-import authService from '@/services/authService';
 import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
 import { BRAND_NAME } from '@/utils/brandLogo';
@@ -20,7 +19,7 @@ const LANGUAGES = [
 
 export default function LoginPage() {
   const { t, i18n } = useTranslation();
-  const { login, logout } = useAuth();
+  const { user, loading: authLoading, login } = useAuth();
   const router = useRouter();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -30,6 +29,19 @@ export default function LoginPage() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
 
+  const redirectUser = useCallback((userRole?: string) => {
+    if (userRole === 'super_admin') return router.replace('/admin/dashboard');
+    if (userRole === 'manager' || userRole === 'admin') return router.replace('/manager/dashboard');
+    toast.error('Access denied. Only Admins and Managers can sign in.');
+    router.replace('/login');
+  }, [router]);
+
+  useEffect(() => {
+    if (!authLoading && user?.role) {
+      redirectUser(user.role);
+    }
+  }, [authLoading, user, redirectUser]);
+
   const validateField = (field: string, value: string) => {
     let error: string | null = null;
     if (field === 'identifier') {
@@ -37,18 +49,9 @@ export default function LoginPage() {
       else error = validators.phone(value);
     }
     if (field === 'password') error = value ? null : 'Password is required';
-    if (field === 'newPwd') error = validators.password(value);
-    if (field === 'confirmPwd') error = value && value !== newPwd ? 'Passwords do not match' : null;
     setFieldErrors(prev => ({ ...prev, [field]: error }));
     return error;
   };
-
-  // Force change password state
-  const [forceChange, setForceChange] = useState(false);
-  const [oldPwd, setOldPwd] = useState('');
-  const [newPwd, setNewPwd] = useState('');
-  const [confirmPwd, setConfirmPwd] = useState('');
-  const [tempPhone, setTempPhone] = useState('');
 
   const handleIdentifierChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = sanitizeMobileInput(e.target.value);
@@ -65,15 +68,8 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const data = await login(identifier, password, remember);
-      if (data.requirePasswordChange) {
-        setForceChange(true);
-        setTempPhone(data.user.phone);
-        setOldPwd(password);
-        toast('Please change your default password to continue.', { icon: '🔐' });
-      } else {
-        toast.success(`Welcome back, ${data.user?.name || 'User'}!`);
-        redirectUser(data.user?.role || data.profile?.role);
-      }
+      toast.success(`Welcome back, ${data.user?.name || 'User'}!`);
+      redirectUser(data.user?.role || data.profile?.role);
     } catch (err: any) {
       const msg = err.message || 'Login failed';
       setLoginError(msg);
@@ -81,86 +77,10 @@ export default function LoginPage() {
     } finally { setLoading(false); }
   };
 
-  const redirectUser = (userRole?: string) => {
-    if (userRole === 'super_admin') return router.replace('/admin/dashboard');
-    if (userRole === 'manager' || userRole === 'admin') return router.replace('/manager/dashboard');
-    toast.error('Access denied. Only Admins and Managers can sign in.');
-    router.replace('/login');
-  };
-
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const pwdErr = validateField('newPwd', newPwd);
-    const confErr = validateField('confirmPwd', confirmPwd);
-    if (pwdErr || confErr) return toast.error(pwdErr || confErr || 'Invalid password');
-    if (newPwd !== confirmPwd) return toast.error(t('passwords_do_not_match'));
-    setLoading(true);
-    try {
-      await authService.changePassword(tempPhone, oldPwd, newPwd);
-      await logout();
-      toast.success('Password changed! Please login again.');
-      setForceChange(false);
-      setPassword('');
-      setNewPwd('');
-      setConfirmPwd('');
-      setFieldErrors({});
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to change password');
-    } finally { setLoading(false); }
-  };
-
   const changeLang = (code: string) => {
     i18n.changeLanguage(code);
     if (typeof window !== 'undefined') localStorage.setItem('agro_lang', code);
   };
-
-  if (forceChange) return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-primary-900 via-primary-800 to-primary-950">
-      <div className="w-full max-w-md animate-fade-in">
-        <div className="glass-card p-8 border-t-4 border-t-yellow-500 bg-white shadow-xl rounded-2xl">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 bg-yellow-100 rounded-xl flex items-center justify-center">
-              <AlertTriangle className="text-yellow-600" size={20} />
-            </div>
-            <div>
-              <h2 className="text-gray-900 font-bold">Change Password Required</h2>
-              <p className="text-gray-500 text-xs">You must set a new password before continuing</p>
-            </div>
-          </div>
-          <form onSubmit={handleChangePassword} noValidate className="space-y-4">
-            <div>
-              <label className="label">New Password</label>
-              <input
-                type="password"
-                value={newPwd}
-                onChange={e => { setNewPwd(e.target.value); setFieldErrors(prev => ({ ...prev, newPwd: null })); }}
-                onBlur={() => validateField('newPwd', newPwd)}
-                placeholder="Min. 8 characters (letters + numbers)"
-                className={`input-field ${fieldErrors.newPwd ? 'border-red-400 ring-1 ring-red-200' : ''}`}
-              />
-              <FieldError error={fieldErrors.newPwd} />
-            </div>
-            <div>
-              <label className="label">Confirm Password</label>
-              <input
-                type="password"
-                value={confirmPwd}
-                onChange={e => { setConfirmPwd(e.target.value); setFieldErrors(prev => ({ ...prev, confirmPwd: null })); }}
-                onBlur={() => validateField('confirmPwd', confirmPwd)}
-                placeholder="Repeat new password"
-                className={`input-field ${fieldErrors.confirmPwd ? 'border-red-400 ring-1 ring-red-200' : ''}`}
-              />
-              <FieldError error={fieldErrors.confirmPwd} />
-            </div>
-            <button type="submit" disabled={loading}
-              className="w-full py-3 bg-yellow-500 hover:bg-yellow-600 text-black font-bold rounded-xl transition-all">
-              {loading ? 'Changing...' : 'Set New Password & Continue'}
-            </button>
-          </form>
-        </div>
-      </div>
-    </div>
-  );
 
   return (
     <div className="min-h-screen flex">

@@ -35,12 +35,11 @@ export const authService = {
     }
 
     clearLegacyAuthStorage();
-    const requirePasswordChange = user.first_login === true;
 
     return {
       user,
       profile: user,
-      requirePasswordChange,
+      requirePasswordChange: false,
     };
   },
 
