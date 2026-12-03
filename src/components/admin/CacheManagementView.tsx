@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { Database, Trash2, RefreshCw, RotateCcw, CheckSquare, Square, AlertTriangle, Shield } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -27,6 +28,7 @@ function formatTime(ts: number) {
 }
 
 export default function CacheManagementView() {
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState(new Set<string>());
@@ -43,7 +45,7 @@ export default function CacheManagementView() {
     return (
       <div className="glass-card p-10 text-center space-y-2 text-gray-500">
         <Shield size={32} className="mx-auto text-gray-300" />
-        <p className="font-semibold text-gray-700">Restricted to Super Admins</p>
+        <p className="font-semibold text-gray-700">{t('cache_restricted')}</p>
       </div>
     );
   }

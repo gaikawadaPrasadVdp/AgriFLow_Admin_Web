@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import ledgerService from '@/services/ledgerService';
 import { useAuth } from '@/context/AuthContext';
@@ -20,7 +21,9 @@ function escapeHtml(val: unknown): string {
 }
 
 export default function BillingView() {
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
+  const intlLocale = i18n.language === 'te' ? 'te-IN' : i18n.language === 'hi' ? 'hi-IN' : 'en-IN';
   const isSuperAdmin = user?.role === 'super_admin';
   const queryClient = useQueryClient();
 
@@ -54,13 +57,13 @@ export default function BillingView() {
     setPayingId(confirmPayTx.id);
     try {
       await ledgerService.processPayment(confirmPayTx.id, user?.id);
-      toast.success('Payment marked completed');
+      toast.success(t('billing_payment_completed'));
       setConfirmPayTx(null);
       queryClient.invalidateQueries({ queryKey: ['admin-billing-tx'] });
       queryClient.invalidateQueries({ queryKey: ['admin-transactions'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
     } catch (err: any) {
-      toast.error(err.message || 'Payment update failed');
+      toast.error(err.message || t('billing_payment_failed'));
     } finally {
       setPayingId(null);
     }
@@ -254,42 +257,42 @@ export default function BillingView() {
               )}
             </div>
           ) : (
-            filteredTx.map((t: any) => {
-              const custName = t.farmer_name || t.description?.split(' - ')?.[1]?.split(' (')?.[0] || 'Farmer';
-              const inv = t.invoice_number || `INV-${String(t.id || '').slice(0, 8)}`;
+            filteredTx.map((tx: any) => {
+              const custName = tx.farmer_name || tx.description?.split(' - ')?.[1]?.split(' (')?.[0] || 'Farmer';
+              const inv = tx.invoice_number || `INV-${String(tx.id || '').slice(0, 8)}`;
               return (
-                <div key={t.id} className="p-4 space-y-2">
+                <div key={tx.id} className="p-4 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="font-bold text-gray-800 text-xs font-mono">{inv}</p>
                       <p className="font-medium text-gray-700 text-sm">{custName}</p>
                     </div>
-                    <span className={`badge ${t.status === 'completed' ? 'badge-green' : t.status === 'failed' ? 'badge-red' : 'badge-yellow'}`}>
-                      {t.status}
+                    <span className={`badge ${tx.status === 'completed' ? 'badge-green' : tx.status === 'failed' ? 'badge-red' : 'badge-yellow'}`}>
+                      {tx.status}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs text-gray-500">
-                    <span className="capitalize">{(t.reference_type || 'ledger').replace('_', ' ')} · {new Date(t.created_at).toLocaleDateString('en-IN')}</span>
-                    <span className={`font-bold text-sm tabular-nums ${t.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
-                      {t.direction === 'credit' ? '+' : '-'} ₹{parseFloat(t.amount || 0).toLocaleString('en-IN')}
+                    <span className="capitalize">{(tx.reference_type || 'ledger').replace('_', ' ')} · {new Date(tx.created_at).toLocaleDateString(intlLocale)}</span>
+                    <span className={`font-bold text-sm tabular-nums ${tx.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
+                      {tx.direction === 'credit' ? '+' : '-'} ₹{parseFloat(tx.amount || 0).toLocaleString(intlLocale)}
                     </span>
                   </div>
                   <div className="flex gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => handlePrintInvoice(t)}
+                      onClick={() => handlePrintInvoice(tx)}
                       className="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-primary-50 text-gray-700 text-xs font-medium flex items-center gap-1.5"
                     >
-                      <Printer size={13} /> Print Invoice
+                      <Printer size={13} /> {t('billing_print_invoice')}
                     </button>
-                    {isSuperAdmin && t.status === 'pending' && (
+                    {isSuperAdmin && tx.status === 'pending' && (
                       <button
                         type="button"
-                        onClick={() => setConfirmPayTx(t)}
-                        disabled={payingId === t.id}
+                        onClick={() => setConfirmPayTx(tx)}
+                        disabled={payingId === tx.id}
                         className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-xs font-semibold hover:bg-green-700 disabled:opacity-50"
                       >
-                        Mark Paid
+                        {t('billing_mark_paid')}
                       </button>
                     )}
                   </div>
