@@ -11,6 +11,7 @@ import toast from 'react-hot-toast';
 import FieldError from '@/components/shared/FieldError';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, useModalDialog } from '@/components/ui';
+import { SettlePaymentModal, type SettlePaymentPayload } from '@/components/shared/SettlePaymentModal';
 import { usePagination } from '@/hooks/usePagination';
 
 function escapeHtml(val: unknown): string {
@@ -128,7 +129,7 @@ function buildInvoiceHtml(tx: any): string {
 export default function CreditsAdminView() {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const isSuperAdmin = user?.role === 'super_admin' || user?.role === 'admin';
+  const isSuperAdmin = user?.role === 'super_admin';
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -230,11 +231,11 @@ export default function CreditsAdminView() {
   const transactions = txResult?.items || [];
   const pagination = txResult?.pagination || { page, page_size: pageSize, total: transactions.length, total_pages: 1 };
 
-  const handleMarkPaid = async () => {
+  const handleMarkPaid = async (payload: SettlePaymentPayload) => {
     if (!confirmPayTx) return;
     setPayingId(confirmPayTx.id);
     try {
-      await ledgerService.processPayment(confirmPayTx.id, user?.id);
+      await ledgerService.processPayment(confirmPayTx.id, payload);
       toast.success(t('payment_processed_successfully') || 'Payment marked completed');
       setConfirmPayTx(null);
       queryClient.invalidateQueries({ queryKey: ['admin-transactions'] });
@@ -501,22 +502,11 @@ export default function CreditsAdminView() {
         />
       </div>
 
-      <ConfirmDialog
+      <SettlePaymentModal
         isOpen={!!confirmPayTx}
+        transaction={confirmPayTx}
         title="Confirm Ledger Payment"
-        description="Mark this pending ledger entry as completed? Ensure disbursement has succeeded."
-        confirmLabel={`Mark Paid (₹${(Number(confirmPayTx?.amount) || 0).toLocaleString('en-IN')})`}
-        variant="primary"
-        isLoading={!!payingId}
-        previewItems={
-          confirmPayTx
-            ? [
-                { label: 'Farmer', value: confirmPayTx.farmer_name || '-' },
-                { label: 'Type', value: confirmPayTx.direction === 'credit' ? 'Credit' : 'Debit' },
-                { label: 'Amount', value: `₹${(Number(confirmPayTx.amount) || 0).toLocaleString('en-IN')}` },
-              ]
-            : undefined
-        }
+        isSubmitting={!!payingId}
         onConfirm={handleMarkPaid}
         onCancel={() => setConfirmPayTx(null)}
       />

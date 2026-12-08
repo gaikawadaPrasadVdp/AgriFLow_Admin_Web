@@ -31,7 +31,7 @@ export default function LoginPage() {
 
   const redirectUser = useCallback((userRole?: string) => {
     if (userRole === 'super_admin') return router.replace('/admin/dashboard');
-    if (userRole === 'manager' || userRole === 'admin') return router.replace('/manager/dashboard');
+    if (userRole === 'manager') return router.replace('/manager/dashboard');
     toast.error('Access denied. Only Admins and Managers can sign in.');
     router.replace('/login');
   }, [router]);

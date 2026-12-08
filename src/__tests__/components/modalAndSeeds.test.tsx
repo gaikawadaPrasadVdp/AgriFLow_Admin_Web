@@ -4,6 +4,19 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Modal, useModalDialog } from '@/components/ui/Modal';
 import SeedsInventoryView from '@/components/admin/SeedsInventoryView';
+import ManagerProfileView from '@/components/admin/ManagerProfileView';
+
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...props }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
 
 const mockCreateSeed = vi.fn().mockResolvedValue({ id: 'seed-new' });
 const mockUpdateSeed = vi.fn().mockResolvedValue({ id: 'seed-1' });
@@ -407,5 +420,58 @@ describe('SeedsInventoryView — Grades, Live Photo, Preview & Spacebar Guard', 
     playSpy.mockRestore();
     getContextSpy.mockRestore();
     toDataUrlSpy.mockRestore();
+  });
+
+  it('supports custom Other crop type and Maximum Order Quantity (Kg)', async () => {
+    renderWithQuery(<SeedsInventoryView />);
+    await screen.findAllByText('Sona Masoori');
+
+    fireEvent.click(screen.getByRole('button', { name: 'add_seed' }));
+
+    fireEvent.change(screen.getByPlaceholderText('e.g. Sona Masoori BPT-5204'), {
+      target: { value: 'Foxtail Millet Fox-1' },
+    });
+
+    const cropSelect = screen.getByDisplayValue('-- Optional Crop Category --');
+    fireEvent.change(cropSelect, { target: { value: '__other__' } });
+    fireEvent.change(screen.getByPlaceholderText('Enter custom crop type'), {
+      target: { value: 'Millets' },
+    });
+
+    const spinButtons = screen.getAllByRole('spinbutton');
+    fireEvent.change(spinButtons[0], { target: { value: '95' } });
+    fireEvent.change(spinButtons[1], { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('Maximum Order Quantity (Kg)'), {
+      target: { value: '50' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'save_seed' }));
+
+    await waitFor(() => {
+      expect(mockCreateSeed).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Foxtail Millet Fox-1',
+          crop_type: 'Millets',
+          price_per_kg: 95,
+          max_order_quantity_kg: 50,
+          stock_kg: 1200,
+        })
+      );
+    });
+  });
+
+  it('persists Notification Preferences toggles and renders legal links in ManagerProfileView', () => {
+    localStorage.clear();
+    render(<ManagerProfileView />);
+
+    const lowStockCheckbox = screen.getByLabelText(/Low seed stock alerts/i) as HTMLInputElement;
+    expect(lowStockCheckbox.checked).toBe(false);
+
+    fireEvent.click(lowStockCheckbox);
+    expect(lowStockCheckbox.checked).toBe(true);
+    expect(localStorage.getItem('agriflow_pref_low_stock')).toBe('true');
+
+    expect(screen.getByRole('link', { name: /Terms of Service/i })).toHaveAttribute('href', '/terms');
+    expect(screen.getByRole('link', { name: /Privacy Policy/i })).toHaveAttribute('href', '/privacy');
   });
 });

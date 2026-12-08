@@ -60,15 +60,29 @@ vi.mock('@/services/warehouseService', () => ({
 }));
 
 const createTransactionMock = vi.fn().mockResolvedValue({ id: 'tx-new' });
+const processPaymentMock = vi.fn().mockResolvedValue({});
+const getTransactionsPaginatedMock = vi.fn().mockResolvedValue({
+  items: [
+    {
+      id: 'tx-1',
+      invoice_number: 'INV-20261203-0001',
+      farmer_id: 'farmer-1',
+      farmer_name: 'Ramesh Rao',
+      amount: 1850,
+      direction: 'debit',
+      reference_type: 'billing',
+      status: 'pending',
+      created_at: '2026-12-03T10:00:00Z',
+    },
+  ],
+  pagination: { page: 1, page_size: 20, total: 1, total_pages: 1 },
+});
 
 vi.mock('@/services/ledgerService', () => ({
   default: {
-    getTransactionsPaginated: vi.fn().mockResolvedValue({
-      items: [],
-      pagination: { page: 1, page_size: 20, total: 0, total_pages: 0 },
-    }),
+    getTransactionsPaginated: (...args: any[]) => getTransactionsPaginatedMock(...args),
     createTransaction: (...args: any[]) => createTransactionMock(...args),
-    processPayment: vi.fn().mockResolvedValue({}),
+    processPayment: (...args: any[]) => processPaymentMock(...args),
   },
 }));
 
@@ -164,6 +178,64 @@ describe('WarehouseView CRUD & BillingView Log Transaction', () => {
           direction: 'credit',
           reference_type: 'billing',
           status: 'pending',
+        })
+      );
+    });
+  });
+
+  it('filters transactions by date range and settles pending payment with UPI details', async () => {
+    renderWithQuery(<BillingView />);
+
+    await screen.findAllByText('INV-20261203-0001');
+
+    // Date filter updates API query params
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-03' } });
+
+    await waitFor(() => {
+      expect(getTransactionsPaginatedMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          from_date: '2026-12-01',
+          to_date: '2026-12-03',
+        })
+      );
+    });
+
+    // Open Settle Payment modal
+    const markPaidBtns = screen.getAllByRole('button', { name: 'Mark Paid' });
+    fireEvent.click(markPaidBtns[0]);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    // Switch method to UPI -> submit empty -> shows UPI & UTR validation errors
+    const methodSelect = screen.getByDisplayValue('Cash');
+    fireEvent.change(methodSelect, { target: { value: 'upi' } });
+    const settleForm = document.getElementById('settle-payment-form') as HTMLFormElement;
+    fireEvent.submit(settleForm);
+
+    expect(await screen.findByText('Enter the UPI ID or sender number.')).toBeInTheDocument();
+    expect(screen.getByText('Enter the payment reference number.')).toBeInTheDocument();
+    expect(processPaymentMock).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByPlaceholderText('e.g. farmer@okaxis or 9876543210'), {
+      target: { value: 'ramesh@okaxis' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('e.g. UTR412398761234'), {
+      target: { value: 'UTR9988776655' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Optional settlement note...'), {
+      target: { value: 'Settled via desk UPI' },
+    });
+
+    fireEvent.submit(settleForm);
+
+    await waitFor(() => {
+      expect(processPaymentMock).toHaveBeenCalledWith(
+        'tx-1',
+        expect.objectContaining({
+          payment_method: 'upi',
+          upi_id: 'ramesh@okaxis',
+          reference_number: 'UTR9988776655',
+          description: 'Settled via desk UPI',
         })
       );
     });

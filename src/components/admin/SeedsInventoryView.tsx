@@ -25,6 +25,7 @@ type SeedFormState = {
   crop_type: string;
   variety: string;
   price_per_kg: string;
+  max_order_quantity_kg: string;
   stock_kg: string;
   description: string;
   image_url: string;
@@ -39,6 +40,7 @@ const createDefaultForm = (): SeedFormState => ({
   crop_type: '',
   variety: '',
   price_per_kg: '',
+  max_order_quantity_kg: '',
   stock_kg: '',
   description: '',
   image_url: '',
@@ -134,6 +136,7 @@ export default function SeedsInventoryView() {
     anchorRect?: { top: number; left: number; right: number; bottom: number };
   } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
+  const [customCropMode, setCustomCropMode] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -303,6 +306,7 @@ export default function SeedsInventoryView() {
     const fresh = createDefaultForm();
     setForm(fresh);
     setInitialForm(fresh);
+    setCustomCropMode(false);
     setLocalPreview(null);
     setPreviewError(false);
     setUploadError(null);
@@ -318,6 +322,7 @@ export default function SeedsInventoryView() {
       crop_type: s.crop_type || '',
       variety: s.variety || '',
       price_per_kg: s.price_per_kg !== undefined && s.price_per_kg !== null ? String(s.price_per_kg) : '',
+      max_order_quantity_kg: s.max_order_quantity_kg != null ? String(s.max_order_quantity_kg) : '',
       stock_kg: s.stock_kg ? String(parseFloat(s.stock_kg) / 100) : '0',
       description: s.description || '',
       image_url: s.image_url || '',
@@ -331,7 +336,8 @@ export default function SeedsInventoryView() {
     };
     setForm(editState);
     setInitialForm(editState);
-    setLocalPreview(null);
+    setCustomCropMode(false);
+    setLocalPreview(s.image_url || null);
     setPreviewError(false);
     setUploadError(null);
     stopCamera();
@@ -380,6 +386,10 @@ export default function SeedsInventoryView() {
     const nameErr = validators.seedName(trimmedName);
     const priceErr = validators.positiveNumber(form.price_per_kg, null, 'Price per kg');
     const stockErr = isNaN(stockQtl) || stockQtl < 0 ? 'Stock quantity must be 0 or greater' : null;
+    const trimmedMaxOrder = (form.max_order_quantity_kg || '').trim();
+    const maxOrderErr = trimmedMaxOrder
+      ? validators.positiveNumber(trimmedMaxOrder, null, 'Maximum order quantity')
+      : null;
     const gradeErrors: Record<string, string | null> = {};
     for (const g of SEED_GRADES) {
       if (form.grades[g].enabled) {
@@ -388,7 +398,13 @@ export default function SeedsInventoryView() {
         gradeErrors[`grade_${g}`] = null;
       }
     }
-    const nextErrors = { name: nameErr, price_per_kg: priceErr, stock_kg: stockErr, ...gradeErrors };
+    const nextErrors = {
+      name: nameErr,
+      price_per_kg: priceErr,
+      stock_kg: stockErr,
+      max_order_quantity_kg: maxOrderErr,
+      ...gradeErrors,
+    };
     setFieldErrors(nextErrors);
     const firstError = Object.values(nextErrors).find(Boolean);
     if (firstError) {
@@ -401,11 +417,12 @@ export default function SeedsInventoryView() {
       const seedPayload = {
         name: trimmedName,
         crop_type: form.crop_type.trim() || null,
-        variety: form.variety || null,
+        variety: (form.variety || '').trim() || null,
         price_per_kg: parseFloat(form.price_per_kg as any),
         price_grade_a: form.grades.A.enabled ? parseFloat(form.grades.A.price) : null,
         price_grade_b: form.grades.B.enabled ? parseFloat(form.grades.B.price) : null,
         price_grade_c: form.grades.C.enabled ? parseFloat(form.grades.C.price) : null,
+        max_order_quantity_kg: trimmedMaxOrder ? parseFloat(trimmedMaxOrder) : null,
         stock_kg: stockKgValue,
         description: form.description || null,
         image_url: form.image_url || null,
@@ -433,7 +450,25 @@ export default function SeedsInventoryView() {
     }
   };
 
-  const canManageSeeds = user?.role === 'super_admin' || user?.role === 'admin';
+  const canManageSeeds = user?.role === 'super_admin';
+  const dynamicCropOptions: string[] = Array.from(
+    new Set<string>([
+      ...CROP_OPTIONS,
+      ...seeds.map((s: any): string => String(s.crop_type || '').trim()).filter(Boolean),
+      ...(form.crop_type && !customCropMode ? [form.crop_type.trim()] : []),
+    ])
+  ).filter(Boolean);
+  const dynamicVarietyOptions: string[] = Array.from(
+    new Set<string>(
+      seeds
+        .filter((s: any) => {
+          const activeCrop = form.crop_type.trim().toLowerCase();
+          return !activeCrop || String(s.crop_type || '').trim().toLowerCase() === activeCrop;
+        })
+        .map((s: any): string => String(s.variety || '').trim())
+        .filter(Boolean)
+    )
+  );
   const filtered = seeds.filter((s: any) =>
     s.name?.toLowerCase().includes(search.toLowerCase()) ||
     (s.variety || '').toLowerCase().includes(search.toLowerCase()) ||
@@ -795,8 +830,17 @@ export default function SeedsInventoryView() {
                     className="input-field min-h-[42px] py-2 leading-normal"
                   >
                     <option value="">-- Optional Crop Category --</option>
-                    {CROP_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
+                    {dynamicCropOptions.map(c => <option key={c} value={c}>{c}</option>)}
+                    <option value="__other__">Other (Custom)</option>
                   </select>
+                  {customCropMode && (
+                    <input
+                      value={form.crop_type}
+                      onChange={e => setForm(f => ({ ...f, crop_type: e.target.value }))}
+                      placeholder="Enter custom crop type"
+                      className="input-field mt-2"
+                    />
+                  )}
                 </div>
                 <div>
                   <label className="label" htmlFor="seed-price-input">
@@ -970,6 +1014,34 @@ export default function SeedsInventoryView() {
                     );
                   })}
                 </div>
+              </div>
+
+              <div>
+                <label htmlFor="seed-max-order-qty" className="label">Maximum Order Quantity (Kg)</label>
+                <input
+                  id="seed-max-order-qty"
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  value={form.max_order_quantity_kg}
+                  onChange={e => {
+                    setForm(f => ({ ...f, max_order_quantity_kg: e.target.value }));
+                    setFieldErrors(prev => ({ ...prev, max_order_quantity_kg: null }));
+                  }}
+                  onBlur={() => {
+                    const trimmed = (form.max_order_quantity_kg || '').trim();
+                    setFieldErrors(prev => ({
+                      ...prev,
+                      max_order_quantity_kg: trimmed
+                        ? validators.positiveNumber(trimmed, null, 'Maximum order quantity')
+                        : null,
+                    }));
+                  }}
+                  placeholder="Leave blank for unlimited"
+                  className={`input-field ${fieldErrors.max_order_quantity_kg ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                />
+                <p className="text-[11px] text-gray-400 mt-1">Maximum kg a farmer can purchase in a single order.</p>
+                <FieldError error={fieldErrors.max_order_quantity_kg} />
               </div>
 
               {/* Seed Image: Upload + Take Live Photo + Live Preview */}

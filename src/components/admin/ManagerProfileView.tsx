@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
@@ -9,7 +10,7 @@ import toast from 'react-hot-toast';
 import validators from '@/utils/validators';
 import {
   User, Lock, Eye, EyeOff, Shield, Phone, Mail,
-  CheckCircle, KeyRound, Edit3, Save, X
+  CheckCircle, KeyRound, Edit3, Save, X, Bell, FileText, ExternalLink
 } from 'lucide-react';
 
 export default function ManagerProfileView() {
@@ -67,6 +68,27 @@ export default function ManagerProfileView() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading]       = useState(false);
   const [success, setSuccess]       = useState(false);
+  const [prefs, setPrefs] = useState({ push: true, email: true, lowStock: false });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setPrefs({
+      push: localStorage.getItem('agriflow_pref_push') !== 'false',
+      email: localStorage.getItem('agriflow_pref_email') !== 'false',
+      lowStock: localStorage.getItem('agriflow_pref_low_stock') === 'true',
+    });
+  }, []);
+
+  const togglePref = (key: 'push' | 'email' | 'lowStock', storageKey: string) => {
+    setPrefs((prev) => {
+      const nextVal = !prev[key];
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(storageKey, String(nextVal));
+      }
+      toast.success('Notification preference saved');
+      return { ...prev, [key]: nextVal };
+    });
+  };
 
   const passwordStrength = (pwd: string) => {
     if (!pwd) return { score: 0, label: '', color: '' };
@@ -411,6 +433,76 @@ export default function ManagerProfileView() {
             )}
           </button>
         </form>
+      </div>
+
+      {/* Notification Preferences & Legal Settings (matching Mobile SettingsScreen) */}
+      <div className="glass-card p-6 mt-6 space-y-5">
+        <div>
+          <h2 className="text-base font-bold text-gray-800 flex items-center gap-2">
+            <Bell size={18} className="text-primary-600" /> Notification Preferences &amp; Legal
+          </h2>
+          <p className="text-xs text-gray-500 mt-0.5">Manage local device notification preferences and review legal terms</p>
+        </div>
+
+        <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl bg-gray-50/50">
+          {[
+            {
+              key: 'push' as const,
+              storageKey: 'agriflow_pref_push',
+              label: 'Push & real-time alerts',
+              desc: 'Show live operational toast alerts while working in the portal.',
+            },
+            {
+              key: 'email' as const,
+              storageKey: 'agriflow_pref_email',
+              label: 'Email alert digest',
+              desc: 'Keep email summaries enabled for administrative updates.',
+            },
+            {
+              key: 'lowStock' as const,
+              storageKey: 'agriflow_pref_low_stock',
+              label: 'Low seed stock alerts (< 500 kg)',
+              desc: 'Highlight low-stock alerts when inventory drops below 5 quintals.',
+            },
+          ].map((item) => (
+            <label
+              key={item.key}
+              className="flex items-center justify-between gap-4 p-3.5 cursor-pointer hover:bg-gray-50 transition-colors"
+            >
+              <div>
+                <p className="text-sm font-semibold text-gray-800">{item.label}</p>
+                <p className="text-xs text-gray-500">{item.desc}</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={prefs[item.key]}
+                onChange={() => togglePref(item.key, item.storageKey)}
+                className="w-4 h-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 shrink-0"
+              />
+            </label>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <Link
+            href="/terms"
+            className="flex items-center justify-between p-3 rounded-xl border border-gray-200 hover:border-primary-300 hover:bg-primary-50/40 transition-colors text-sm font-medium text-gray-700"
+          >
+            <span className="flex items-center gap-2">
+              <FileText size={15} className="text-gray-400" /> Terms of Service
+            </span>
+            <ExternalLink size={14} className="text-gray-400" />
+          </Link>
+          <Link
+            href="/privacy"
+            className="flex items-center justify-between p-3 rounded-xl border border-gray-200 hover:border-primary-300 hover:bg-primary-50/40 transition-colors text-sm font-medium text-gray-700"
+          >
+            <span className="flex items-center gap-2">
+              <Shield size={15} className="text-gray-400" /> Privacy Policy
+            </span>
+            <ExternalLink size={14} className="text-gray-400" />
+          </Link>
+        </div>
       </div>
     </div>
   );

@@ -131,16 +131,7 @@ export default function EventLogsView() {
   };
 
   if (user && !isSuperAdmin) {
-    if (isError) {
     return (
-      <div className="glass-card p-8 text-center text-red-600 space-y-3">
-        <p className="font-semibold">Failed to load system event logs. Please try again.</p>
-        <button type="button" onClick={() => refetch()} className="btn-primary text-sm">Retry</button>
-      </div>
-    );
-  }
-
-  return (
       <div className="animate-fade-in">
         <div className="page-header">
           <h1 className="text-3xl font-bold text-gray-900">{t("event_logs") || "Event Logs"}</h1>

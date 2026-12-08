@@ -11,7 +11,8 @@ import toast from 'react-hot-toast';
 import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
-import { PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip, ListSkeleton, useModalDialog } from '@/components/ui';
+import { PaginationBar, SortableTh, TableSkeleton, Tooltip, ListSkeleton, useModalDialog } from '@/components/ui';
+import { SettlePaymentModal, type SettlePaymentPayload } from '@/components/shared/SettlePaymentModal';
 import { usePagination } from '@/hooks/usePagination';
 
 function escapeHtml(val: unknown): string {
@@ -28,10 +29,14 @@ export default function BillingView() {
   const { user } = useAuth();
   const intlLocale = i18n.language === 'te' ? 'te-IN' : i18n.language === 'hi' ? 'hi-IN' : 'en-IN';
   const isSuperAdmin = user?.role === 'super_admin';
+  const canCreateTx = user?.role === 'super_admin' || user?.role === 'manager';
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'completed' | 'seed_purchase' | 'grain_sale'>('all');
+  const [refFilter, setRefFilter] = useState('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [payingId, setPayingId] = useState<string | null>(null);
   const [confirmPayTx, setConfirmPayTx] = useState<any>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -136,11 +141,11 @@ export default function BillingView() {
     }
   };
 
-  const handleMarkPaid = async () => {
+  const handleMarkPaid = async (payload: SettlePaymentPayload) => {
     if (!confirmPayTx) return;
     setPayingId(confirmPayTx.id);
     try {
-      await ledgerService.processPayment(confirmPayTx.id, user?.id);
+      await ledgerService.processPayment(confirmPayTx.id, payload);
       toast.success(t('billing_payment_completed'));
       setConfirmPayTx(null);
       queryClient.invalidateQueries({ queryKey: ['admin-billing-tx'] });
@@ -198,8 +203,9 @@ export default function BillingView() {
             <div class="detail-box">
               <div class="label">Customer / Farmer</div>
               <div class="value">${escapeHtml(customerName)}</div>
-              <div class="label" style="margin-top: 10px;">Status</div>
+              <div className="label" style="margin-top: 10px;">Status</div>
               <div class="value">${escapeHtml((tx.status || 'pending').toUpperCase())}</div>
+              ${tx.transaction_id ? `<div class="label" style="margin-top: 10px;">Payment Reference</div><div class="value">${escapeHtml(tx.transaction_id)}</div>` : ''}
             </div>
           </div>
 
@@ -283,7 +289,7 @@ export default function BillingView() {
           <h1 className="page-title">Billing &amp; Invoices</h1>
           <p className="page-subtitle">Official FastAPI transaction invoices from Seed Purchases, Grain Sale payouts, and Billing records</p>
         </div>
-        {(isSuperAdmin || user?.role === 'admin') && (
+        {canCreateTx && (
           <button
             type="button"
             onClick={() => { setTxErrors({}); setShowCreateModal(true); }}
@@ -319,7 +325,7 @@ export default function BillingView() {
       </div>
 
       <div className="glass-card p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
           <div className="tab-nav mb-0 flex-shrink-0">
             {[
               { id: 'all', label: 'All' },
@@ -329,6 +335,7 @@ export default function BillingView() {
               { id: 'grain_sale', label: 'Grain Sales' },
             ].map(tab => (
               <button
+                type="button"
                 key={tab.id}
                 onClick={() => { setActiveTab(tab.id as any); resetPage(); }}
                 className={`tab-btn ${activeTab === tab.id ? 'active' : ''}`}
@@ -337,14 +344,47 @@ export default function BillingView() {
               </button>
             ))}
           </div>
-          <div className="relative w-full sm:w-64">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
-              value={search}
-              onChange={e => { setSearch(e.target.value); resetPage(); }}
-              placeholder="Search by farmer or invoice..."
-              className="input-field pl-8 py-1.5 text-xs"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 text-xs">
+              <label htmlFor="billing-from-date" className="text-gray-500 font-medium">From</label>
+              <input
+                id="billing-from-date"
+                type="date"
+                value={fromDate}
+                max={toDate || undefined}
+                onChange={(e) => { setFromDate(e.target.value); resetPage(); }}
+                className="input-field py-1.5 px-2 text-xs w-auto"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 text-xs">
+              <label htmlFor="billing-to-date" className="text-gray-500 font-medium">To</label>
+              <input
+                id="billing-to-date"
+                type="date"
+                value={toDate}
+                min={fromDate || undefined}
+                onChange={(e) => { setToDate(e.target.value); resetPage(); }}
+                className="input-field py-1.5 px-2 text-xs w-auto"
+              />
+            </div>
+            {(fromDate || toDate || refFilter !== 'all' || search) && (
+              <button
+                type="button"
+                onClick={() => { setFromDate(''); setToDate(''); setRefFilter('all'); setSearch(''); resetPage(); }}
+                className="text-xs font-semibold text-primary-600 hover:underline px-1.5"
+              >
+                Reset
+              </button>
+            )}
+            <div className="relative w-full sm:w-56">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                value={search}
+                onChange={e => { setSearch(e.target.value); resetPage(); }}
+                placeholder="Search by farmer or invoice..."
+                className="input-field pl-8 py-1.5 text-xs"
+              />
+            </div>
           </div>
         </div>
 
@@ -612,22 +652,11 @@ export default function BillingView() {
         </div>
       )}
 
-      <ConfirmDialog
+      <SettlePaymentModal
         isOpen={!!confirmPayTx}
-        title="Confirm Payment Completion"
-        description="Mark this pending invoice transaction as completed? This updates the official ledger."
-        confirmLabel={`Mark Paid (₹${Number(confirmPayTx?.amount || 0).toLocaleString('en-IN')})`}
-        variant="primary"
-        isLoading={!!payingId}
-        previewItems={
-          confirmPayTx
-            ? [
-                { label: 'Invoice', value: confirmPayTx.invoice_number || String(confirmPayTx.id).slice(0, 8) },
-                { label: 'Farmer', value: confirmPayTx.farmer_name || 'Farmer' },
-                { label: 'Amount', value: `₹${Number(confirmPayTx.amount || 0).toLocaleString('en-IN')}` },
-              ]
-            : undefined
-        }
+        transaction={confirmPayTx}
+        title="Settle Payment"
+        isSubmitting={!!payingId}
         onConfirm={handleMarkPaid}
         onCancel={() => setConfirmPayTx(null)}
       />
