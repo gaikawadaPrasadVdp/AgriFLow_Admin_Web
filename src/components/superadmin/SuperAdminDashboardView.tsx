@@ -23,14 +23,16 @@ export default function SuperAdminDashboardView() {
   const { t } = useTranslation();
 
   const { data, isLoading: loading, isError } = useQuery<any>({
-    queryKey: ['superadmin-dashboard'],
+    queryKey: ['admin-dashboard'],
     queryFn: () => adminService.getDashboard(),
+    refetchOnMount: 'always',
     ...CACHE_TIMES.SHORT
   });
 
   const { data: managersData } = useQuery<any>({
     queryKey: ['managers-list'],
     queryFn: () => adminService.getManagers(),
+    refetchOnMount: 'always',
     ...CACHE_TIMES.MEDIUM
   });
   const managers = Array.isArray(managersData) ? managersData : (managersData?.managers || []);

@@ -1,15 +1,13 @@
 'use client';
 
+// Next.js App Router already code-splits every route page.tsx automatically.
+// Re-exporting views directly eliminates the double-waterfall dynamic() chunk
+// delay and skeleton flash when navigating between Admin and Manager pages,
+// while keeping heavy chart views (recharts) code-split with a fallback.
 import dynamic from 'next/dynamic';
-import { DashboardSkeleton, GridSkeleton, TableSkeleton } from '@/components/ui/Skeleton';
+import { DashboardSkeleton } from '@/components/ui/Skeleton';
 
 const DashboardFallback = () => <DashboardSkeleton />;
-const TableFallback = () => <TableSkeleton rows={6} />;
-const GridFallback = () => (
-  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-    <GridSkeleton count={6} />
-  </div>
-);
 
 export const LazySuperAdminDashboardView = dynamic(
   () => import('@/components/superadmin/SuperAdminDashboardView'),
@@ -24,76 +22,21 @@ export const LazyReportsView = dynamic(
   { loading: DashboardFallback }
 );
 
-export const LazyAllFarmersView = dynamic(
-  () => import('@/components/superadmin/AllFarmersView'),
-  { loading: TableFallback }
-);
-export const LazyManageAdminsView = dynamic(
-  () => import('@/components/superadmin/ManageAdminsView'),
-  { loading: TableFallback }
-);
-export const LazyFarmersDirectoryView = dynamic(
-  () => import('@/components/admin/FarmersDirectoryView'),
-  { loading: TableFallback }
-);
-export const LazyBankRequestsView = dynamic(
-  () => import('@/components/admin/BankRequestsView'),
-  { loading: TableFallback }
-);
-export const LazyBillingView = dynamic(
-  () => import('@/components/admin/BillingView'),
-  { loading: TableFallback }
-);
-export const LazyBookingSlotsView = dynamic(
-  () => import('@/components/admin/BookingSlotsView'),
-  { loading: TableFallback }
-);
-export const LazyCacheManagementView = dynamic(
-  () => import('@/components/admin/CacheManagementView'),
-  { loading: TableFallback }
-);
-export const LazyCreditsAdminView = dynamic(
-  () => import('@/components/admin/CreditsAdminView'),
-  { loading: TableFallback }
-);
-export const LazyCropCyclesView = dynamic(
-  () => import('@/components/admin/CropCyclesView'),
-  { loading: TableFallback }
-);
-export const LazyEventLogsView = dynamic(
-  () => import('@/components/admin/EventLogsView'),
-  { loading: TableFallback }
-);
-export const LazyGrainSalesAdminView = dynamic(
-  () => import('@/components/admin/GrainSalesAdminView'),
-  { loading: TableFallback }
-);
-export const LazyGrainProcurementView = dynamic(
-  () => import('@/components/admin/GrainProcurementView'),
-  { loading: TableFallback }
-);
-export const LazyManagerProfileView = dynamic(
-  () => import('@/components/admin/ManagerProfileView'),
-  { loading: TableFallback }
-);
-export const LazySeedPurchasesView = dynamic(
-  () => import('@/components/admin/SeedPurchasesView'),
-  { loading: TableFallback }
-);
-export const LazySeedsInventoryView = dynamic(
-  () => import('@/components/admin/SeedsInventoryView'),
-  { loading: TableFallback }
-);
-
-export const LazyFarmVisitsView = dynamic(
-  () => import('@/components/admin/FarmVisitsView'),
-  { loading: GridFallback }
-);
-export const LazyMarketRatesView = dynamic(
-  () => import('@/components/admin/MarketRatesView'),
-  { loading: GridFallback }
-);
-export const LazyWarehouseView = dynamic(
-  () => import('@/components/admin/WarehouseView'),
-  { loading: GridFallback }
-);
+export { default as LazyAllFarmersView } from '@/components/superadmin/AllFarmersView';
+export { default as LazyManageAdminsView } from '@/components/superadmin/ManageAdminsView';
+export { default as LazyFarmersDirectoryView } from '@/components/admin/FarmersDirectoryView';
+export { default as LazyBankRequestsView } from '@/components/admin/BankRequestsView';
+export { default as LazyBillingView } from '@/components/admin/BillingView';
+export { default as LazyBookingSlotsView } from '@/components/admin/BookingSlotsView';
+export { default as LazyCacheManagementView } from '@/components/admin/CacheManagementView';
+export { default as LazyCreditsAdminView } from '@/components/admin/CreditsAdminView';
+export { default as LazyCropCyclesView } from '@/components/admin/CropCyclesView';
+export { default as LazyEventLogsView } from '@/components/admin/EventLogsView';
+export { default as LazyGrainSalesAdminView } from '@/components/admin/GrainSalesAdminView';
+export { default as LazyGrainProcurementView } from '@/components/admin/GrainProcurementView';
+export { default as LazyManagerProfileView } from '@/components/admin/ManagerProfileView';
+export { default as LazySeedPurchasesView } from '@/components/admin/SeedPurchasesView';
+export { default as LazySeedsInventoryView } from '@/components/admin/SeedsInventoryView';
+export { default as LazyFarmVisitsView } from '@/components/admin/FarmVisitsView';
+export { default as LazyMarketRatesView } from '@/components/admin/MarketRatesView';
+export { default as LazyWarehouseView } from '@/components/admin/WarehouseView';

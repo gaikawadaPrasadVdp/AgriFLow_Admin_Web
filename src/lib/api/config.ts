@@ -103,6 +103,7 @@ export const API_ENDPOINTS = {
   MARKET_RATES: {
     LIST_CREATE: '/market-rates',
     BULK: '/market-rates/bulk',
+    BY_CROP: (cropType: string) => `/market-rates/${encodeURIComponent(cropType)}`,
     PUBLIC: '/public/market-rates',
   },
   // Public Website
@@ -115,6 +116,7 @@ export const API_ENDPOINTS = {
   // Notifications
   NOTIFICATIONS: {
     LIST: '/notifications',
+    UNREAD_COUNT: '/notifications/unread-count',
     MARK_READ: (id: string) => `/notifications/${id}/read`,
     MARK_ALL_READ: '/notifications/read-all',
   },

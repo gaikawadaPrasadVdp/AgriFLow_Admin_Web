@@ -16,7 +16,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
             staleTime: 60_000,
             gcTime: 10 * 60_000,
             refetchInterval: false,
-            refetchOnWindowFocus: true,
+            refetchOnWindowFocus: false,
             retry: 1,
           },
         },

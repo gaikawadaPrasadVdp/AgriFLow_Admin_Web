@@ -2,21 +2,105 @@
 
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
-import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
-import { Search, MapPin, Eye, X, Phone, Mail, Calendar, Landmark, Shield } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+import { Search, MapPin, Eye, EyeOff, X, Phone, Mail, Calendar, Landmark, Shield, UserPlus } from 'lucide-react';
+import toast from 'react-hot-toast';
+import validators, { sanitizeMobileInput } from '@/utils/validators';
+import FieldError from '@/components/shared/FieldError';
 import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function AllFarmersView() {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const canCreateFarmer = user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'manager';
   const [search, setSearch] = useState('');
   const [selectedFarmer, setSelectedFarmer] = useState<any>(null);
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createSaving, setCreateSaving] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    name: '', phone: '', email: '', password: '', address: '', acres_of_land: '', crop_address: ''
+  });
+  const [createErrors, setCreateErrors] = useState<Record<string, string | null>>({});
   const { overlayProps: farmerOverlayProps, contentProps: farmerContentProps } = useModalDialog(
     !!selectedFarmer,
     () => setSelectedFarmer(null)
   );
+  const { overlayProps: createOverlayProps, contentProps: createContentProps } = useModalDialog(
+    showCreateModal,
+    () => !createSaving && setShowCreateModal(false),
+    createSaving
+  );
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
+
+  const validateCreateField = (field: string, value: string) => {
+    let error: string | null = null;
+    switch (field) {
+      case 'name': error = validators.name(value); break;
+      case 'phone': error = validators.phone(value); break;
+      case 'email': error = validators.email(value); break;
+      case 'password': error = validators.password(value); break;
+      case 'address': error = value.trim() ? validators.address(value) : null; break;
+      case 'acres_of_land': error = value !== '' ? validators.acres(value) : null; break;
+      case 'crop_address': error = value.trim() ? validators.address(value) : null; break;
+      default: break;
+    }
+    setCreateErrors(prev => ({ ...prev, [field]: error }));
+    return error;
+  };
+
+  const updateCreateForm = (field: string, value: string) => {
+    setCreateForm(f => ({ ...f, [field]: value }));
+    if (createErrors[field]) validateCreateField(field, value);
+  };
+
+  const handleCreateFarmer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (createSaving) return;
+
+    const cleanPhone = sanitizeMobileInput(createForm.phone);
+    const nameErr = validateCreateField('name', createForm.name);
+    const phoneErr = validateCreateField('phone', cleanPhone);
+    const emailErr = validateCreateField('email', createForm.email.trim());
+    const passErr = validateCreateField('password', createForm.password);
+    const addrErr = validateCreateField('address', createForm.address);
+    const acresErr = validateCreateField('acres_of_land', createForm.acres_of_land);
+    const cropAddrErr = validateCreateField('crop_address', createForm.crop_address);
+
+    if (nameErr || phoneErr || emailErr || passErr || addrErr || acresErr || cropAddrErr) {
+      return;
+    }
+
+    setCreateSaving(true);
+    try {
+      const payload: any = {
+        name: createForm.name.trim(),
+        phone: cleanPhone,
+        password: createForm.password,
+      };
+      if (createForm.email.trim()) payload.email = createForm.email.trim();
+      if (createForm.address.trim()) payload.address = createForm.address.trim();
+      if (createForm.crop_address.trim()) payload.crop_address = createForm.crop_address.trim();
+      if (createForm.acres_of_land !== '') payload.acres_of_land = parseFloat(createForm.acres_of_land);
+
+      await adminService.createFarmer(payload);
+      toast.success('Farmer created successfully!');
+      queryClient.invalidateQueries({ queryKey: ['superadmin-all-farmers'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-farmers'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+      setShowCreateModal(false);
+      setCreateForm({ name: '', phone: '', email: '', password: '', address: '', acres_of_land: '', crop_address: '' });
+      setCreateErrors({});
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to create farmer');
+    } finally {
+      setCreateSaving(false);
+    }
+  };
 
   const { data: farmersResult, isLoading: loading, isFetching, isError } = useQuery<any>({
     queryKey: ['superadmin-all-farmers', page, pageSize, search, sort, order],
@@ -47,7 +131,20 @@ export default function AllFarmersView() {
           <h1 className="text-3xl font-bold text-gray-900">{t('global_farmer_directory')}</h1>
           <p className="text-gray-500 mt-1">{t('global_farmer_directory_desc')}</p>
         </div>
-        <div className="flex gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          {canCreateFarmer && (
+            <button
+              type="button"
+              onClick={() => {
+                setCreateForm({ name: '', phone: '', email: '', password: '', address: '', acres_of_land: '', crop_address: '' });
+                setCreateErrors({});
+                setShowCreateModal(true);
+              }}
+              className="btn-primary flex items-center gap-2 shrink-0"
+            >
+              <UserPlus size={16} /> Create Farmer
+            </button>
+          )}
           <div className="bg-white border border-gray-200 px-4 py-2 rounded-xl text-center shadow-sm">
             <p className="text-xs text-gray-500 uppercase tracking-wider font-bold">{t('active')}</p>
             <p className="text-xl font-bold text-green-500">{activeCount}</p>
@@ -235,6 +332,134 @@ export default function AllFarmersView() {
             <div className="modal-footer">
               <button onClick={() => setSelectedFarmer(null)} className="btn-ghost">{t('close') || 'Close'}</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {showCreateModal && (
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...createOverlayProps}>
+          <div {...createContentProps} className="modal-content max-w-lg w-full mx-3 max-h-[90vh] overflow-y-auto focus:outline-none">
+            <div className="modal-header">
+              <h3 className="modal-title">Create New Farmer</h3>
+              <button type="button" onClick={() => !createSaving && setShowCreateModal(false)} aria-label="Close create farmer modal" className="btn-icon">
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateFarmer} noValidate autoComplete="off">
+              <div className="modal-body space-y-4">
+                <div>
+                  <label className="label">Full Name *</label>
+                  <input
+                    value={createForm.name}
+                    onChange={e => updateCreateForm('name', e.target.value)}
+                    onBlur={() => validateCreateField('name', createForm.name)}
+                    className={`input-field ${createErrors.name ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    placeholder="Farmer full name"
+                    required
+                  />
+                  <FieldError error={createErrors.name} />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="label">Phone (10 digits) *</label>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      value={createForm.phone}
+                      onChange={e => {
+                        const clean = sanitizeMobileInput(e.target.value);
+                        setCreateForm(f => ({ ...f, phone: clean }));
+                        validateCreateField('phone', clean);
+                      }}
+                      className={`input-field ${createErrors.phone ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                      placeholder="10-digit mobile"
+                      required
+                    />
+                    <FieldError error={createErrors.phone} />
+                  </div>
+                  <div>
+                    <label className="label">Password *</label>
+                    <div className="relative">
+                      <input
+                        type={showCreatePassword ? 'text' : 'password'}
+                        value={createForm.password}
+                        onChange={e => updateCreateForm('password', e.target.value)}
+                        onBlur={() => validateCreateField('password', createForm.password)}
+                        className={`input-field pr-10 ${createErrors.password ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                        placeholder="Min 8 chars, letter & number"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowCreatePassword(p => !p)}
+                        aria-label={showCreatePassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-1"
+                      >
+                        {showCreatePassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
+                    <FieldError error={createErrors.password} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="label">Email</label>
+                    <input
+                      type="email"
+                      value={createForm.email}
+                      onChange={e => updateCreateForm('email', e.target.value)}
+                      onBlur={() => validateCreateField('email', createForm.email)}
+                      className={`input-field ${createErrors.email ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                      placeholder="farmer@example.com"
+                    />
+                    <FieldError error={createErrors.email} />
+                  </div>
+                  <div>
+                    <label className="label">Land (Acres)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      value={createForm.acres_of_land}
+                      onChange={e => updateCreateForm('acres_of_land', e.target.value)}
+                      onBlur={() => validateCreateField('acres_of_land', createForm.acres_of_land)}
+                      className={`input-field ${createErrors.acres_of_land ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                      placeholder="e.g. 5.5"
+                    />
+                    <FieldError error={createErrors.acres_of_land} />
+                  </div>
+                </div>
+                <div>
+                  <label className="label">Address / Village</label>
+                  <input
+                    value={createForm.address}
+                    onChange={e => updateCreateForm('address', e.target.value)}
+                    className={`input-field ${createErrors.address ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    placeholder="Village, Mandal, District"
+                  />
+                  <FieldError error={createErrors.address} />
+                </div>
+                <div>
+                  <label className="label">Crop Address</label>
+                  <input
+                    value={createForm.crop_address}
+                    onChange={e => updateCreateForm('crop_address', e.target.value)}
+                    className={`input-field ${createErrors.crop_address ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    placeholder="Farm / survey location"
+                  />
+                  <FieldError error={createErrors.crop_address} />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" onClick={() => !createSaving && setShowCreateModal(false)} disabled={createSaving} className="btn-ghost">
+                  Cancel
+                </button>
+                <button type="submit" disabled={createSaving} className="btn-primary">
+                  {createSaving ? 'Creating...' : 'Create Farmer'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

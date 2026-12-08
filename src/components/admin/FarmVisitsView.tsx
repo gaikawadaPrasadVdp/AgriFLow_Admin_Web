@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
@@ -14,6 +14,93 @@ import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { GridSkeleton, PaginationBar, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
+
+function formatVisitStatus(status?: string): string {
+  switch (status) {
+    case 'pending_review':
+    case 'pending':
+      return 'Pending Review';
+    case 'completed':
+      return 'Completed';
+    case 'scheduled':
+      return 'Scheduled';
+    case 'cancelled':
+      return 'Cancelled';
+    default:
+      return status ? status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Unknown';
+  }
+}
+
+function parseVisitContent(visit: any): { notes: string | null; photos: string[] } {
+  const photos: string[] = [];
+  if (visit?.image_url && typeof visit.image_url === 'string') {
+    photos.push(visit.image_url.trim());
+  }
+  let rawReport = typeof visit?.report === 'string' ? visit.report : '';
+  // Extract [Field Photo]: <url> or standalone image URLs without rendering raw URLs in notes
+  const fieldPhotoRegex = /\[Field Photo\]:\s*(https?:\/\/\S+)/gi;
+  let match: RegExpExecArray | null;
+  while ((match = fieldPhotoRegex.exec(rawReport)) !== null) {
+    if (match[1] && !photos.includes(match[1])) {
+      photos.push(match[1]);
+    }
+  }
+  rawReport = rawReport.replace(fieldPhotoRegex, '').trim();
+  if (/^https?:\/\/\S+$/i.test(rawReport)) {
+    if (!photos.includes(rawReport)) photos.push(rawReport);
+    rawReport = '';
+  }
+  const notes = rawReport || visit?.notes || visit?.description || null;
+  return { notes, photos };
+}
+
+function VisitAttachmentCard({
+  photoUrl,
+  index,
+  onPreview,
+}: {
+  photoUrl: string;
+  index: number;
+  onPreview: (url: string) => void;
+}) {
+  const [broken, setBroken] = useState(false);
+
+  useEffect(() => {
+    setBroken(false);
+  }, [photoUrl]);
+
+  return (
+    <div className="rounded-xl overflow-hidden border border-gray-200 bg-gray-50">
+      {!broken ? (
+        <img
+          src={photoUrl}
+          alt={`Field photo ${index + 1}`}
+          loading="lazy"
+          decoding="async"
+          onError={() => setBroken(true)}
+          onClick={() => onPreview(photoUrl)}
+          className="w-full h-44 object-cover cursor-pointer hover:opacity-90 transition-opacity"
+        />
+      ) : (
+        <div className="h-32 w-full flex flex-col items-center justify-center gap-1.5 text-gray-400 bg-gray-50 px-4 text-center">
+          <ImageIcon size={22} className="text-gray-300" />
+          <span className="text-xs font-medium text-gray-500">Preview unavailable for this attachment</span>
+        </div>
+      )}
+      <div className="px-3 py-2 bg-white border-t border-gray-100 flex items-center justify-between text-xs">
+        <span className="font-medium text-gray-700">Field Photo {index + 1}</span>
+        <a
+          href={photoUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-primary-600 font-semibold hover:underline"
+        >
+          Open image
+        </a>
+      </div>
+    </div>
+  );
+}
 
 function getDaysUntil(dateStr: string) {
   if (!dateStr) return null;
@@ -39,7 +126,9 @@ export default function FarmVisitsView() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
-  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, setSortOrder } = usePagination(12, 'scheduled_date', 'asc');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage } = usePagination(12, 'scheduled_date', 'asc');
   const [selectedPhoto, setSelectedPhoto] = useState<Record<string, string>>({});
   const [selectedPhotoPath, setSelectedPhotoPath] = useState<Record<string, string>>({});
   const [visitReportText, setVisitReportText] = useState<Record<string, string>>({});
@@ -49,6 +138,33 @@ export default function FarmVisitsView() {
   const [completingId, setCompletingId] = useState<string | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
   const [detailVisit, setDetailVisit] = useState<any>(null);
+  const [rescheduleVisit, setRescheduleVisit] = useState<any>(null);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduling, setRescheduling] = useState(false);
+
+  const [cameraOpenForId, setCameraOpenForId] = useState<string | null>(null);
+  const [cameraBusy, setCameraBusy] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setCameraOpenForId(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach(track => track.stop());
+      }
+    };
+  }, []);
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [activeCrops, setActiveCrops] = useState<any[]>([]);
@@ -66,7 +182,12 @@ export default function FarmVisitsView() {
   );
   const { overlayProps: detailOverlayProps, contentProps: detailContentProps } = useModalDialog(
     !!detailVisit,
-    () => setDetailVisit(null)
+    () => { stopCamera(); setDetailVisit(null); }
+  );
+  const { overlayProps: rescheduleOverlayProps, contentProps: rescheduleContentProps } = useModalDialog(
+    !!rescheduleVisit,
+    () => { if (!rescheduling) setRescheduleVisit(null); },
+    rescheduling
   );
 
   const { user } = useAuth();
@@ -89,6 +210,12 @@ export default function FarmVisitsView() {
   const pagination = visitsResult?.pagination || { page, page_size: pageSize, total: visits.length, total_pages: 1 };
 
   const handleAction = async (id: string, status: string) => {
+    const targetVisit = detailVisit?.id === id ? detailVisit : visits.find((v: any) => v.id === id);
+    const existingPhotos = targetVisit ? parseVisitContent(targetVisit).photos : [];
+    const hasUploadedPhoto = Boolean(selectedPhoto[id] || selectedPhotoPath[id] || existingPhotos.length > 0);
+    if (status === 'completed' && !hasUploadedPhoto) {
+      return toast.error('Please upload or capture a field photo before marking this visit as completed.');
+    }
     const rawAcres = (visitAcres[id] || '').trim();
     if (rawAcres) {
       const parsed = parseFloat(rawAcres);
@@ -109,15 +236,67 @@ export default function FarmVisitsView() {
         image_path: selectedPhotoPath[id] || selectedPhoto[id] || null,
       };
       await managerService.updateVisit(id, visitData, user?.id);
-      toast.success('Visit marked as ' + status);
+      toast.success('Visit marked as ' + formatVisitStatus(status));
+      stopCamera();
       setSelectedPhoto(prev => { const n = { ...prev }; delete n[id]; return n; });
       setSelectedPhotoPath(prev => { const n = { ...prev }; delete n[id]; return n; });
       setVisitReportText(prev => { const n = { ...prev }; delete n[id]; return n; });
+      setVisitAcres(prev => { const n = { ...prev }; delete n[id]; return n; });
+      setVisitDiagnosis(prev => { const n = { ...prev }; delete n[id]; return n; });
+      setDetailVisit((prev: any) =>
+        prev && prev.id === id
+          ? {
+              ...prev,
+              status,
+              actual_date: visitData.actual_date,
+              verified_acres: acresVal ?? prev.verified_acres,
+              report: reportNote,
+              diagnosis: visitData.diagnosis,
+              image_url: selectedPhoto[id] || prev.image_url,
+            }
+          : prev
+      );
       queryClient.invalidateQueries({ queryKey: ['admin-visits'] });
     } catch (err: any) {
       toast.error(err.message || t('action_failed'));
     } finally {
       setCompletingId(null);
+    }
+  };
+
+  const openRescheduleModal = (visit: any) => {
+    setRescheduleVisit(visit);
+    setRescheduleDate(visit?.scheduled_date ? String(visit.scheduled_date).slice(0, 10) : '');
+  };
+
+  const handleRescheduleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rescheduleVisit) return;
+    if (!rescheduleDate) {
+      toast.error('Please select a new visit date');
+      return;
+    }
+    setRescheduling(true);
+    try {
+      await managerService.scheduleVisit(
+        {
+          visit_id: rescheduleVisit.id,
+          scheduled_date: rescheduleDate,
+          staff_id: rescheduleVisit.staff_id || rescheduleVisit.admin_id || undefined,
+        },
+        user?.id,
+        user?.role
+      );
+      toast.success('Visit rescheduled successfully');
+      if (detailVisit?.id === rescheduleVisit.id) {
+        setDetailVisit((prev: any) => prev ? { ...prev, scheduled_date: rescheduleDate } : prev);
+      }
+      setRescheduleVisit(null);
+      queryClient.invalidateQueries({ queryKey: ['admin-visits'] });
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to reschedule visit');
+    } finally {
+      setRescheduling(false);
     }
   };
 
@@ -332,7 +511,87 @@ export default function FarmVisitsView() {
     }
   };
 
-  const filtered = visits;
+  const openLiveCamera = async (id: string) => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      toast.error('Live camera is unavailable in this browser. Use Upload Image instead.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      streamRef.current = stream;
+      setCameraOpenForId(id);
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {});
+        }
+      }, 60);
+    } catch {
+      toast.error('Could not access camera. Please allow camera permission or use Upload Image.');
+    }
+  };
+
+  const captureLivePhoto = async (id: string, cropAddress?: string) => {
+    if (!videoRef.current) return;
+    setCameraBusy(true);
+    setUploadingPhoto(prev => ({ ...prev, [id]: true }));
+    try {
+      const video = videoRef.current;
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth || 1280;
+      canvas.height = video.videoHeight || 720;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas unavailable');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      let imageData = canvas.toDataURL('image/jpeg', 0.88);
+      stopCamera();
+
+      try {
+        const pos: any = await new Promise((resolve, reject) =>
+          navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 6000 })
+        );
+        const gpsCoords = {
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+        };
+        imageData = await stampImageWithLocation(imageData, { ...gpsCoords, address: cropAddress }, 1);
+      } catch {
+        // Location optional when capturing live photo
+      }
+
+      const uploadRes = await storageService.uploadBase64(imageData, 'visit');
+      setSelectedPhoto(prev => ({ ...prev, [id]: uploadRes.url }));
+      if (uploadRes.object_path || uploadRes.filename) {
+        setSelectedPhotoPath(prev => ({ ...prev, [id]: uploadRes.object_path || uploadRes.filename }));
+      }
+      toast.success('Photo captured and uploaded!');
+    } catch {
+      toast.error('Failed to capture photo');
+    } finally {
+      setCameraBusy(false);
+      setUploadingPhoto(prev => ({ ...prev, [id]: false }));
+    }
+  };
+
+  const filtered = useMemo(() => {
+    return visits.filter((v: any) => {
+      if (!dateFrom && !dateTo) return true;
+      const rawDate = v.status === 'completed' ? (v.actual_date || v.scheduled_date) : v.scheduled_date;
+      const visitDateStr = rawDate ? String(rawDate).slice(0, 10) : '';
+      if (!visitDateStr) return false;
+      if (dateFrom && visitDateStr < dateFrom) return false;
+      if (dateTo && visitDateStr > dateTo) return false;
+      return true;
+    });
+  }, [visits, dateFrom, dateTo]);
+
+  const totalDisplayedAcres = useMemo(() => {
+    return filtered.reduce((sum: number, v: any) => {
+      const acres = parseFloat(v.verified_acres ?? v.crop_acres ?? v.acres ?? 0);
+      return sum + (isNaN(acres) ? 0 : acres);
+    }, 0);
+  }, [filtered]);
 
   const statusBadge = (s: string) =>
     ({ scheduled: 'badge-blue', pending_review: 'badge-yellow', pending: 'badge-yellow', completed: 'badge-green', cancelled: 'badge-red' }[s] || 'badge-gray');
@@ -365,24 +624,25 @@ export default function FarmVisitsView() {
         </div>
       )}
 
-      <div className="page-header">
-        <div>
+      <div className="page-header flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div className="min-w-0">
           <h1 className="page-title">{t('farm_visits')}</h1>
           <p className="page-subtitle">{t('farm_visits_desc')}</p>
         </div>
-        <div className="flex gap-3 items-center">
-          <div className="text-xs text-gray-500 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl flex items-center gap-1.5 hidden sm:flex">
-            <Bell size={13} className="text-amber-600" />
-            <span>Farmers get notified <strong>2 days</strong> before each visit</span>
-          </div>
-          <button onClick={openAddModal} className="btn-primary flex items-center gap-2 py-2">
+        {(isSuperAdmin || user?.role === 'manager' || user?.role === 'admin') && (
+          <button type="button" onClick={openAddModal} className="btn-primary flex items-center gap-2 py-2 shrink-0">
             <Plus size={16} /> Schedule Visit
           </button>
-        </div>
+        )}
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-3 mb-5">
-        <div className="relative flex-1">
+      <div className="mb-4 text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl inline-flex items-center gap-2">
+        <Bell size={13} className="text-amber-600 shrink-0" />
+        <span>Farmers get notified <strong>2 days</strong> before each visit</span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 mb-5">
+        <div className="relative flex-1 min-w-[220px]">
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             value={search}
@@ -396,11 +656,12 @@ export default function FarmVisitsView() {
             { key: 'all', label: 'All' },
             { key: 'scheduled', label: 'Scheduled' },
             { key: 'pending_review', label: 'Pending Review' },
-            { key: 'completed', label: 'Done' },
+            { key: 'completed', label: 'Completed' },
           ].map(({ key, label }) => (
             <button
               key={key}
-              className={`tab-btn scroll-snap-item capitalize ${filter === key ? 'active' : ''}`}
+              type="button"
+              className={`tab-btn scroll-snap-item ${filter === key ? 'active' : ''}`}
               onClick={() => { setFilter(key); resetPage(); }}
             >
               {label}
@@ -412,20 +673,39 @@ export default function FarmVisitsView() {
             </button>
           ))}
         </div>
-        <select
-          aria-label="Sort farm visits"
-          value={`${sort}:${order}`}
-          onChange={e => {
-            const [s, o] = e.target.value.split(':');
-            setSortOrder(s, o as 'asc' | 'desc');
-          }}
-          className="input-field w-full sm:w-44 py-2 text-xs flex-shrink-0"
-        >
-          <option value="scheduled_date:asc">Sort: Earliest Scheduled</option>
-          <option value="scheduled_date:desc">Sort: Latest Scheduled</option>
-          <option value="created_at:desc">Sort: Recently Created</option>
-          <option value="status:asc">Sort: Status</option>
-        </select>
+        <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+          <div className="flex items-center gap-1.5 bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs">
+            <Calendar size={13} className="text-gray-400 shrink-0" />
+            <input
+              type="date"
+              aria-label="From date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="bg-transparent text-gray-700 focus:outline-none text-xs"
+            />
+            <span className="text-gray-400">to</span>
+            <input
+              type="date"
+              aria-label="To date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="bg-transparent text-gray-700 focus:outline-none text-xs"
+            />
+            {(dateFrom || dateTo) && (
+              <button
+                type="button"
+                onClick={() => { setDateFrom(''); setDateTo(''); }}
+                aria-label="Clear custom date range"
+                className="text-gray-400 hover:text-gray-600 ml-0.5"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+          <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold whitespace-nowrap">
+            Total Acres: {totalDisplayedAcres.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ac
+          </div>
+        </div>
       </div>
 
       {isError ? (
@@ -434,212 +714,138 @@ export default function FarmVisitsView() {
           <button type="button" onClick={() => refetch()} className="btn-primary text-sm">Retry</button>
         </div>
       ) : (
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-5">
         {loading ? (
           <GridSkeleton count={6} />
         ) : filtered.length === 0 ? (
           <div className="col-span-full text-center py-12 text-gray-400 space-y-2">
             <p>{t('no_visits_found')}</p>
-            {(search || filter !== 'all') && (
-              <button type="button" onClick={() => { setSearch(''); setFilter('all'); resetPage(); }} className="text-xs font-semibold text-primary-600 hover:underline">
+            {(search || filter !== 'all' || dateFrom || dateTo) && (
+              <button type="button" onClick={() => { setSearch(''); setFilter('all'); setDateFrom(''); setDateTo(''); resetPage(); }} className="text-xs font-semibold text-primary-600 hover:underline">
                 Clear filters
               </button>
             )}
           </div>
         ) : (
-          filtered.map((v: any) => (
-            <div key={v.id} className="glass-card p-5 hover-lift flex flex-col gap-0">
-              <div className="flex justify-between items-start mb-3">
-                <span className={`badge ${statusBadge(v.status)}`}>{v.status}</span>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-gray-500 bg-gray-100 px-2 py-1 rounded">Month {v.visit_month}</span>
-                  {(v.status === 'scheduled' || v.status === 'pending_review' || v.status === 'pending') && v.scheduled_date && (
-                    <DaysChip dateStr={v.scheduled_date} />
-                  )}
-                  <button 
-                    onClick={() => setDetailVisit(v)} 
-                    className="text-xs bg-primary-50 text-primary-600 hover:bg-primary-100 px-2 py-1 rounded font-medium flex items-center gap-1 transition-colors"
-                  >
-                    View Detail
-                  </button>
-                </div>
-              </div>
-
-              <h3 className="font-bold text-gray-800 text-lg mb-0.5">{v.farmer_name}</h3>
-              {v.farmer_phone && (
-                <p className="text-xs text-gray-500 mb-1 flex items-center gap-1">
-                  <Phone size={11} className="text-gray-400" /> {v.farmer_phone}
-                </p>
-              )}
-              {v.crop_address && (
-                <p className="text-xs text-gray-500 mb-3 flex items-center gap-1">
-                  <MapPin size={11} className="text-gray-400" />
-                  <span className="truncate">{v.crop_address}</span>
-                </p>
-              )}
-
-              <div className="bg-primary-50 p-3 rounded-xl border border-primary-100 mb-4 text-sm">
-                <div className="flex justify-between mb-1">
-                  <span className="text-gray-500 text-xs">{t('crop')}</span>
-                  <span className="font-semibold text-gray-800">{v.crop_type}</span>
-                </div>
-                {v.sowing_date && (
-                  <div className="flex justify-between">
-                    <span className="text-gray-500 text-xs">{t('sowed')}</span>
-                    <span className="text-gray-700">{v.sowing_date}</span>
+          filtered.map((v: any) => {
+            const isCompleted = v.status === 'completed';
+            const dateLabel = isCompleted ? 'Visited on' : 'Scheduled for';
+            const dateValue = isCompleted ? (v.actual_date || v.scheduled_date) : v.scheduled_date;
+            const { notes, photos } = parseVisitContent(v);
+            return (
+              <div key={v.id} className="glass-card p-4 sm:p-5 hover-lift flex flex-col justify-between gap-3">
+                <div className="space-y-3">
+                  {/* Top status & month row */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={`badge ${statusBadge(v.status)}`}>{formatVisitStatus(v.status)}</span>
+                      {(v.status === 'scheduled' || v.status === 'pending_review' || v.status === 'pending') && v.scheduled_date && (
+                        <DaysChip dateStr={v.scheduled_date} />
+                      )}
+                    </div>
+                    <span className="text-xs font-semibold text-gray-600 bg-gray-100 px-2.5 py-0.5 rounded-full whitespace-nowrap">
+                      Month {v.visit_month}
+                    </span>
                   </div>
-                )}
-              </div>
 
-              {(v.status === 'scheduled' || v.status === 'pending_review' || v.status === 'pending') && (
-                <div className="mb-4">
-                  {v.scheduled_date && (
-                    <div className="flex items-center gap-2 mb-2 bg-blue-50 border border-blue-100 rounded-lg px-3 py-2">
-                      <Calendar size={13} className="text-blue-500 flex-shrink-0" />
-                      <div>
-                        <p className="text-[10px] text-blue-500 font-medium uppercase tracking-wide">Scheduled for</p>
-                        <p className="text-sm font-bold text-blue-700">
-                          {new Date(v.scheduled_date).toLocaleDateString('en-IN', {
-                            weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'
-                          })}
+                  {/* Farmer identity */}
+                  <div>
+                    <h3 className="font-bold text-gray-900 text-base leading-snug truncate">{v.farmer_name || 'Farmer'}</h3>
+                    <div className="mt-1 space-y-0.5 text-xs text-gray-500">
+                      {v.farmer_phone && (
+                        <p className="flex items-center gap-1.5">
+                          <Phone size={12} className="text-gray-400 shrink-0" />
+                          <span>{v.farmer_phone}</span>
                         </p>
+                      )}
+                      {v.crop_address && (
+                        <p className="flex items-center gap-1.5">
+                          <MapPin size={12} className="text-gray-400 shrink-0" />
+                          <span className="truncate" title={v.crop_address}>{v.crop_address}</span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Crop & Date compact summary */}
+                  <div className="bg-primary-50/70 px-3 py-2.5 rounded-xl border border-primary-100 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-gray-500">{t('crop', 'Crop')}</span>
+                      <span className={`font-semibold ${v.crop_type ? 'text-gray-800' : 'text-gray-400 italic'}`}>
+                        {v.crop_type || 'Crop not specified'}
+                      </span>
+                    </div>
+                    {dateValue && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-gray-500">{dateLabel}</span>
+                        <span className={`font-semibold ${isCompleted ? 'text-green-700' : 'text-blue-700'}`}>
+                          {new Date(dateValue).toLocaleDateString('en-IN', {
+                            day: 'numeric', month: 'short', year: 'numeric'
+                          })}
+                        </span>
                       </div>
+                    )}
+                  </div>
+
+                  {/* Compact indicator for completed/notes/attachments without raw URLs */}
+                  {(v.diagnosis || notes || photos.length > 0) && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      {v.diagnosis && (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200/70">
+                          {v.diagnosis}
+                        </span>
+                      )}
+                      {notes && (
+                        <span className="text-gray-500 truncate max-w-full" title={notes}>
+                          {notes}
+                        </span>
+                      )}
+                      {photos.length > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-medium">
+                          <ImageIcon size={11} /> {photos.length} photo{photos.length > 1 ? 's' : ''}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
-              )}
 
-              {(v.status === 'pending_review' || v.status === 'pending' || v.status === 'scheduled') && (
-                <div className="space-y-3 mt-auto border-t border-gray-100 pt-3">
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="0.1"
-                      placeholder="Verified Acres"
-                      value={visitAcres[v.id] ?? ''}
-                      onChange={e => setVisitAcres(p => ({ ...p, [v.id]: e.target.value }))}
-                      className="input-field py-1.5 text-xs"
-                    />
-                    <select
-                      value={visitDiagnosis[v.id] ?? ''}
-                      onChange={e => setVisitDiagnosis(p => ({ ...p, [v.id]: e.target.value }))}
-                      className="input-field py-1.5 text-xs"
-                    >
-                      <option value="">Health Diagnosis...</option>
-                      <option value="Healthy">Healthy</option>
-                      <option value="Pest Issue">Pest Issue</option>
-                      <option value="Nutrient Deficiency">Nutrient Deficiency</option>
-                      <option value="Water Stress">Water Stress</option>
-                    </select>
-                  </div>
-                  <textarea
-                    rows={2}
-                    placeholder="Inspection notes / observations..."
-                    value={visitReportText[v.id] ?? ''}
-                    onChange={e => setVisitReportText(p => ({ ...p, [v.id]: e.target.value }))}
-                    className="input-field py-1.5 text-xs resize-none"
-                  />
-                  <p className="text-xs font-semibold text-gray-600 flex items-center gap-1">
-                    <ImageIcon size={13} /> Capture Farm Status
-                  </p>
-                  <div className="flex gap-2">
-                    <label className="flex-1 flex flex-col items-center justify-center gap-1 py-3 bg-blue-50 text-blue-700 rounded-xl cursor-pointer hover:bg-blue-100 transition-colors border border-blue-200 border-dashed">
-                      <Upload size={18} />
-                      <span className="text-xs font-semibold">Upload Image</span>
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => handlePhotoUpload(e, v.id, v.crop_address)} />
-                    </label>
-                    <label className="flex-1 flex flex-col items-center justify-center gap-1 py-3 bg-green-50 text-green-700 rounded-xl cursor-pointer hover:bg-green-100 transition-colors border border-green-200 border-dashed">
-                      <Camera size={18} />
-                      <span className="text-xs font-semibold">Take Photo</span>
-                      <input type="file" capture="environment" className="hidden" onChange={(e) => handlePhotoUpload(e, v.id, v.crop_address)} />
-                    </label>
-                  </div>
-
-                  {uploadingPhoto[v.id] && (
-                    <div className="flex items-center justify-center gap-2 py-3 bg-blue-50 rounded-xl">
-                      <div className="w-4 h-4 border-2 border-blue-300 border-t-blue-600 rounded-full animate-spin" />
-                      <span className="text-xs text-blue-600 font-medium">Uploading photo...</span>
-                    </div>
-                  )}
-
-                  {selectedPhoto[v.id] && !uploadingPhoto[v.id] && (
-                    <div className="relative mt-1 group cursor-pointer" onClick={() => setPreviewPhoto(selectedPhoto[v.id])}>
-                      <img
-                        src={selectedPhoto[v.id]}
-                        alt="Farm visit preview"
-                        loading="lazy"
-                        decoding="async"
-                        className="h-28 w-full object-contain rounded-xl shadow-inner border border-gray-200 bg-gray-50"
-                      />
-                      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 rounded-xl transition-colors flex items-center justify-center">
-                        <span className="opacity-0 group-hover:opacity-100 text-white text-xs font-semibold bg-black/50 px-2 py-1 rounded-full">Preview</span>
-                      </div>
-                      <button
-                        className="absolute top-2 right-2 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedPhoto(p => { const n = { ...p }; delete n[v.id]; return n; });
-                          setSelectedPhotoPath(p => { const n = { ...p }; delete n[v.id]; return n; });
-                        }}
-                      >
-                        <X size={11} />
-                      </button>
-                      <div className="absolute bottom-2 left-2 bg-green-500 text-white text-[10px] px-2 py-0.5 rounded-full">
-                        ✓ Photo ready
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="flex gap-2">
+                {/* Consistent Card Footer */}
+                <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-gray-400 truncate">
+                    {v.manager_name ? `Manager: ${v.manager_name}` : 'Unassigned'}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {(v.status === 'scheduled' || v.status === 'pending_review' || v.status === 'pending') &&
+                      (isSuperAdmin || user?.role === 'manager' || user?.role === 'admin') && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openRescheduleModal(v)}
+                          className="text-xs bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 px-2.5 py-1.5 rounded-lg font-semibold transition-colors"
+                        >
+                          Reschedule
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDetailVisit(v)}
+                          className="text-xs bg-emerald-600 text-white hover:bg-emerald-700 px-2.5 py-1.5 rounded-lg font-semibold transition-colors"
+                        >
+                          Complete
+                        </button>
+                      </>
+                    )}
                     <button
-                      onClick={() => handleAction(v.id, 'completed')}
-                      disabled={completingId === v.id || uploadingPhoto[v.id]}
-                      className="btn-primary w-full flex justify-center items-center gap-1 text-sm disabled:opacity-70"
+                      type="button"
+                      onClick={() => setDetailVisit(v)}
+                      className="text-xs bg-primary-600 text-white hover:bg-primary-700 px-2.5 py-1.5 rounded-lg font-semibold transition-colors"
                     >
-                      {completingId === v.id
-                        ? <div className="w-4 h-4 border-2 border-white/50 border-t-white rounded-full animate-spin" />
-                        : <><CheckCircle size={14} />{t('submit', 'Submit')}</>
-                      }
+                      View Details
                     </button>
                   </div>
                 </div>
-              )}
-
-              {v.status === 'completed' && (() => {
-                const visitPhoto = v.image_url || (v.report && /^https?:\/\//i.test(v.report) ? v.report : null);
-                const reportText = v.report && !/^https?:\/\//i.test(v.report) ? v.report : null;
-                return (
-                  <div className="mt-auto pt-3 border-t border-gray-100 space-y-2">
-                    <p className="text-xs text-green-600 font-medium flex items-center gap-1 justify-center py-2 bg-green-50 rounded-lg">
-                      <CheckCircle size={13} /> {t('visit_completed')}
-                    </p>
-                    {v.actual_date && (
-                      <p className="text-xs text-gray-400 text-center flex items-center gap-1 justify-center">
-                        <Calendar size={11} /> Visited on {new Date(v.actual_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                      </p>
-                    )}
-                    {v.diagnosis && (
-                      <p className="text-xs text-center font-semibold text-primary-700 bg-primary-50 rounded py-1">{v.diagnosis}</p>
-                    )}
-                    {reportText && (
-                      <p className="text-xs text-gray-600 bg-gray-50 rounded-lg p-2 line-clamp-2">{reportText}</p>
-                    )}
-                    {visitPhoto && (
-                      <img
-                        src={visitPhoto}
-                        alt="Farm visit photo"
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-32 object-cover rounded-xl shadow-sm border border-gray-100 cursor-pointer hover:opacity-90 transition-opacity"
-                        onClick={() => setPreviewPhoto(visitPhoto)}
-                      />
-                    )}
-                  </div>
-                );
-              })()}
-            </div>
-          ))
+              </div>
+            );
+          })
         )}
       </div>
       )}
@@ -756,97 +962,372 @@ export default function FarmVisitsView() {
         </div>
       )}
 
-      {detailVisit && (
+      {detailVisit && (() => {
+        const { notes, photos } = parseVisitContent(detailVisit);
+        const canComplete = detailVisit.status === 'pending_review' || detailVisit.status === 'pending' || detailVisit.status === 'scheduled';
+        return (
         <div className="modal-overlay" {...detailOverlayProps}>
-          <div className="modal-content max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto" {...detailContentProps}>
-            <div className="modal-header">
+          <div className="modal-content max-w-2xl w-full mx-4 max-h-[90vh] flex flex-col overflow-hidden" {...detailContentProps}>
+            <div className="modal-header shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center text-primary-600">
                   <MapPin size={20} />
                 </div>
                 <div>
-                  <h3 className="font-bold text-gray-800">Visit Detail</h3>
-                  <p className="text-xs text-gray-500">Status: {detailVisit.status}</p>
+                  <h3 className="font-bold text-gray-800">Visit Details</h3>
+                  <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                    <span className={`badge ${statusBadge(detailVisit.status)}`}>{formatVisitStatus(detailVisit.status)}</span>
+                    {canComplete && detailVisit.scheduled_date && <DaysChip dateStr={detailVisit.scheduled_date} />}
+                  </div>
                 </div>
               </div>
               <button type="button" onClick={() => setDetailVisit(null)} aria-label="Close visit detail modal" className="btn-icon"><X size={18} /></button>
             </div>
             
-            <div className="modal-body space-y-6 pb-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
-                  <h4 className="font-bold text-gray-700 mb-3 text-sm flex items-center gap-1.5"><MapPin size={14} className="text-gray-400"/> Farmer Details</h4>
-                  <div className="space-y-2 text-sm">
-                    <div className="flex justify-between"><span className="text-gray-500">Name:</span> <span className="font-semibold text-gray-800">{detailVisit.farmer_name || 'N/A'}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-500">Phone:</span> <span className="text-gray-700">{detailVisit.farmer_phone || 'N/A'}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-500">Crop:</span> <span className="text-gray-700">{detailVisit.crop_type || 'N/A'}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-500">Sowed:</span> <span className="text-gray-700">{detailVisit.sowing_date || 'N/A'}</span></div>
-                    <div className="mt-2 text-gray-500 text-xs">Address:<br/><span className="text-gray-700 block mt-0.5">{detailVisit.crop_address || 'N/A'}</span></div>
-                  </div>
+            <div className="modal-body flex-1 overflow-y-auto space-y-4 p-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+                <div className="bg-gray-50 p-4 rounded-xl border border-gray-100 flex flex-col">
+                  <h4 className="font-bold text-gray-800 mb-3 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                    <MapPin size={13} className="text-primary-600" /> Farmer Details
+                  </h4>
+                  <dl className="space-y-2 text-sm flex-1">
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="text-gray-500 shrink-0">Name</dt>
+                      <dd className="font-semibold text-gray-900 text-right">{detailVisit.farmer_name || 'N/A'}</dd>
+                    </div>
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="text-gray-500 shrink-0">Phone</dt>
+                      <dd className="text-gray-700 text-right tabular-nums">{detailVisit.farmer_phone || 'N/A'}</dd>
+                    </div>
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="text-gray-500 shrink-0">Crop</dt>
+                      <dd className="text-gray-700 text-right">{detailVisit.crop_type || 'Crop not specified'}</dd>
+                    </div>
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="text-gray-500 shrink-0">Sowed</dt>
+                      <dd className="text-gray-700 text-right">{detailVisit.sowing_date || 'N/A'}</dd>
+                    </div>
+                    {detailVisit.verified_acres != null && (
+                      <div className="flex items-start justify-between gap-3">
+                        <dt className="text-gray-500 shrink-0">Verified Acres</dt>
+                        <dd className="font-semibold text-gray-900 text-right tabular-nums">{detailVisit.verified_acres}</dd>
+                      </div>
+                    )}
+                    <div className="flex items-start justify-between gap-3 pt-1 border-t border-gray-200/70">
+                      <dt className="text-gray-500 shrink-0">Address</dt>
+                      <dd className="text-gray-700 text-right break-words">{detailVisit.crop_address || 'N/A'}</dd>
+                    </div>
+                  </dl>
                 </div>
 
-                <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
-                  <h4 className="font-bold text-gray-700 mb-3 text-sm flex items-center gap-1.5"><Phone size={14} className="text-gray-400"/> Manager Details</h4>
-                  <div className="space-y-3 text-sm">
+                <div className="bg-gray-50 p-4 rounded-xl border border-gray-100 flex flex-col">
+                  <h4 className="font-bold text-gray-800 mb-3 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                    <Phone size={13} className="text-primary-600" /> Manager &amp; Schedule
+                  </h4>
+                  <dl className="space-y-2 text-sm flex-1">
                     {isSuperAdmin ? (
-                      <div className="flex flex-col gap-1">
-                        <span className="text-gray-500">Assign Manager:</span>
-                        <select
-                          className="input-field py-1 px-2 text-sm"
-                          value={detailVisit.staff_id || detailVisit.admin_id || ''}
-                          onChange={(e) => handleAssignManager(detailVisit.id, e.target.value)}
-                        >
-                          <option value="">-- Unassigned --</option>
-                          {managers.map((m: any) => (
-                            <option key={m.id} value={m.id}>{m.name}</option>
-                          ))}
-                        </select>
+                      <div className="flex flex-col gap-1 pb-1">
+                        <dt className="text-gray-500 text-xs">Assign Manager</dt>
+                        <dd>
+                          <select
+                            className="input-field py-1.5 px-2.5 text-sm"
+                            value={detailVisit.staff_id || detailVisit.admin_id || ''}
+                            onChange={(e) => handleAssignManager(detailVisit.id, e.target.value)}
+                          >
+                            <option value="">-- Unassigned --</option>
+                            {managers.map((m: any) => (
+                              <option key={m.id} value={m.id}>{m.name}</option>
+                            ))}
+                          </select>
+                        </dd>
                       </div>
                     ) : (
-                      <div className="flex justify-between"><span className="text-gray-500">Manager:</span> <span className="font-semibold text-gray-800">{detailVisit.manager_name || 'Unassigned'}</span></div>
+                      <div className="flex items-start justify-between gap-3">
+                        <dt className="text-gray-500 shrink-0">Manager</dt>
+                        <dd className="font-semibold text-gray-900 text-right">{detailVisit.manager_name || 'Unassigned'}</dd>
+                      </div>
                     )}
-                    <div className="flex justify-between"><span className="text-gray-500">Phone:</span> <span className="text-gray-700">{detailVisit.manager_phone || 'N/A'}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-500">Visit Month:</span> <span className="text-gray-700">Month {detailVisit.visit_month}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-500">Scheduled:</span> <span className="text-gray-700">{detailVisit.scheduled_date ? new Date(detailVisit.scheduled_date).toLocaleDateString() : 'N/A'}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-500">Visited On:</span> <span className="text-gray-700">{detailVisit.actual_date ? new Date(detailVisit.actual_date).toLocaleDateString() : 'N/A'}</span></div>
-                  </div>
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="text-gray-500 shrink-0">Phone</dt>
+                      <dd className="text-gray-700 text-right tabular-nums">{detailVisit.manager_phone || 'N/A'}</dd>
+                    </div>
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="text-gray-500 shrink-0">Visit Month</dt>
+                      <dd className="text-gray-700 text-right">Month {detailVisit.visit_month}</dd>
+                    </div>
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="text-gray-500 shrink-0">Scheduled for</dt>
+                      <dd className="text-gray-700 text-right">{detailVisit.scheduled_date ? new Date(detailVisit.scheduled_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A'}</dd>
+                    </div>
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="text-gray-500 shrink-0">Visited on</dt>
+                      <dd className="text-gray-700 text-right">{detailVisit.actual_date ? new Date(detailVisit.actual_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A'}</dd>
+                    </div>
+                  </dl>
                 </div>
               </div>
 
-              <div className="bg-amber-50 p-4 rounded-xl border border-amber-100 space-y-2">
-                <h4 className="font-bold text-gray-700 text-sm">Inspection Report &amp; Notes</h4>
-                <p className="text-sm text-gray-700">
-                  {(detailVisit.report && !/^https?:\/\//i.test(detailVisit.report) ? detailVisit.report : null) ||
-                    detailVisit.notes ||
-                    detailVisit.description ||
-                    'No inspection notes provided.'}
+              <div className="bg-amber-50/70 p-4 rounded-xl border border-amber-200/80 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-bold text-gray-800 text-xs uppercase tracking-wider">Inspection Notes &amp; Diagnosis</h4>
+                  {detailVisit.diagnosis && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">
+                      {detailVisit.diagnosis}
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">
+                  {notes || 'No inspection notes provided.'}
                 </p>
-                {detailVisit.diagnosis && <p className="text-xs font-semibold text-primary-700">Diagnosis: {detailVisit.diagnosis}</p>}
-                {detailVisit.recommendation && <p className="text-xs text-gray-600">Recommendation: {detailVisit.recommendation}</p>}
+                {detailVisit.recommendation && (
+                  <p className="text-xs text-gray-600 pt-2 border-t border-amber-200/60">
+                    <span className="font-semibold text-gray-700">Recommendation:</span> {detailVisit.recommendation}
+                  </p>
+                )}
               </div>
 
               <div>
-                <h4 className="font-bold text-gray-700 mb-3 text-sm flex items-center gap-1.5"><ImageIcon size={14} className="text-gray-400"/> Uploaded Photo</h4>
-                {(() => {
-                  const detailPhoto = detailVisit.image_url || (detailVisit.report && /^https?:\/\//i.test(detailVisit.report) ? detailVisit.report : null);
-                  return detailPhoto ? (
-                    <div className="rounded-xl overflow-hidden border border-gray-200">
-                      <img
-                        src={detailPhoto}
-                        alt="Farm visit"
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-auto max-h-64 object-cover"
+                <h4 className="font-bold text-gray-800 mb-2.5 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                  <ImageIcon size={13} className="text-primary-600" /> Photo Attachments
+                </h4>
+                {photos.length > 0 ? (
+                  <div className={`grid gap-3 ${photos.length > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 max-w-md'}`}>
+                    {photos.map((photoUrl, idx) => (
+                      <VisitAttachmentCard
+                        key={photoUrl}
+                        photoUrl={photoUrl}
+                        index={idx}
+                        onPreview={(url) => setPreviewPhoto(url)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="bg-gray-50 text-gray-400 text-sm py-6 rounded-xl border border-gray-200 border-dashed text-center">
+                    No photo attached yet.
+                  </div>
+                )}
+              </div>
+
+              {canComplete && (
+                <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="font-bold text-gray-800 text-sm">Complete Inspection &amp; Review</h4>
+                    <button
+                      type="button"
+                      onClick={() => openRescheduleModal(detailVisit)}
+                      className="text-xs bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 px-3 py-1.5 rounded-lg font-semibold transition-colors inline-flex items-center gap-1.5"
+                    >
+                      <Calendar size={13} /> Reschedule Date
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="label text-xs">Health Diagnosis</label>
+                      <select
+                        value={visitDiagnosis[detailVisit.id] ?? ''}
+                        onChange={e => setVisitDiagnosis(p => ({ ...p, [detailVisit.id]: e.target.value }))}
+                        className="input-field min-h-[42px] py-2 leading-normal text-sm"
+                      >
+                        <option value="">Select diagnosis...</option>
+                        <option value="Healthy">Healthy</option>
+                        <option value="Pest Issue">Pest Issue</option>
+                        <option value="Nutrient Deficiency">Nutrient Deficiency</option>
+                        <option value="Water Stress">Water Stress</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="label text-xs">Verified Acres (Optional)</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0.1"
+                        placeholder="e.g. 4.5"
+                        value={visitAcres[detailVisit.id] ?? ''}
+                        onChange={e => setVisitAcres(p => ({ ...p, [detailVisit.id]: e.target.value }))}
+                        className="input-field min-h-[42px] py-2 text-sm"
                       />
                     </div>
-                  ) : (
-                    <div className="bg-gray-50 text-gray-400 text-sm py-8 rounded-xl border border-gray-200 border-dashed text-center">
-                      No photo uploaded yet.
+                  </div>
+                  <div>
+                    <label className="label text-xs">Inspection Notes / Observations</label>
+                    <textarea
+                      rows={3}
+                      placeholder="Enter field observations..."
+                      value={visitReportText[detailVisit.id] ?? ''}
+                      onChange={e => setVisitReportText(p => ({ ...p, [detailVisit.id]: e.target.value }))}
+                      className="input-field py-2 text-sm resize-none"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <label className="flex-1 min-w-[140px] flex items-center justify-center gap-2 py-2.5 px-3 bg-blue-50 text-blue-700 rounded-xl cursor-pointer hover:bg-blue-100 transition-colors border border-blue-200 border-dashed text-xs font-semibold">
+                      <Upload size={15} /> Upload Image
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => handlePhotoUpload(e, detailVisit.id, detailVisit.crop_address)} />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => openLiveCamera(detailVisit.id)}
+                      className="flex-1 min-w-[140px] flex items-center justify-center gap-2 py-2.5 px-3 bg-green-50 text-green-700 rounded-xl hover:bg-green-100 transition-colors border border-green-200 border-dashed text-xs font-semibold"
+                    >
+                      <Camera size={15} /> Take Photo
+                    </button>
+                  </div>
+                  {cameraOpenForId === detailVisit.id && (
+                    <div className="p-3 bg-gray-900 rounded-xl space-y-2.5">
+                      <video
+                        ref={videoRef}
+                        autoPlay
+                        playsInline
+                        muted
+                        className="w-full max-h-60 rounded-lg bg-black object-cover"
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={stopCamera}
+                          className="px-3 py-1.5 rounded-lg bg-gray-700 text-white text-xs font-semibold hover:bg-gray-600"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={cameraBusy}
+                          onClick={() => captureLivePhoto(detailVisit.id, detailVisit.crop_address)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 disabled:opacity-60"
+                        >
+                          {cameraBusy ? 'Capturing...' : 'Capture Photo'}
+                        </button>
+                      </div>
                     </div>
-                  );
-                })()}
-              </div>
+                  )}
+                  {uploadingPhoto[detailVisit.id] && (
+                    <div className="flex items-center justify-center gap-2 py-2.5 bg-blue-50 rounded-xl">
+                      <div className="w-4 h-4 border-2 border-blue-300 border-t-blue-600 rounded-full animate-spin" />
+                      <span className="text-xs text-blue-600 font-medium">Uploading photo...</span>
+                    </div>
+                  )}
+                  {selectedPhoto[detailVisit.id] && !uploadingPhoto[detailVisit.id] && (
+                    <div className="relative group cursor-pointer" onClick={() => setPreviewPhoto(selectedPhoto[detailVisit.id])}>
+                      <img
+                        src={selectedPhoto[detailVisit.id]}
+                        alt="New farm visit photo"
+                        className="h-32 w-full object-contain rounded-xl border border-gray-200 bg-gray-50"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Remove uploaded photo"
+                        className="absolute top-2 right-2 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedPhoto(p => { const n = { ...p }; delete n[detailVisit.id]; return n; });
+                          setSelectedPhotoPath(p => { const n = { ...p }; delete n[detailVisit.id]; return n; });
+                        }}
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  )}
+                  {!(selectedPhoto[detailVisit.id] || selectedPhotoPath[detailVisit.id] || photos.length > 0) && (
+                    <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                      A field photo (via Upload Image or Take Photo) is required before marking this visit as completed.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleAction(detailVisit.id, 'completed')}
+                    disabled={
+                      completingId === detailVisit.id ||
+                      uploadingPhoto[detailVisit.id] ||
+                      !(selectedPhoto[detailVisit.id] || selectedPhotoPath[detailVisit.id] || photos.length > 0)
+                    }
+                    className="btn-primary w-full flex justify-center items-center gap-2 text-sm disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {completingId === detailVisit.id ? (
+                      <div className="w-4 h-4 border-2 border-white/50 border-t-white rounded-full animate-spin" />
+                    ) : (
+                      <>
+                        <CheckCircle size={15} />
+                        Mark Visit Completed
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
+            <div className="modal-footer shrink-0">
+              <button type="button" onClick={() => { stopCamera(); setDetailVisit(null); }} className="btn-ghost">Close</button>
+            </div>
+          </div>
+        </div>
+        );
+      })()}
+
+      {rescheduleVisit && (
+        <div className="modal-overlay" {...rescheduleOverlayProps}>
+          <div className="modal-content max-w-md w-full" {...rescheduleContentProps}>
+            <div className="modal-header">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center">
+                  <Calendar size={20} className="text-amber-700" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-gray-900">Reschedule Farm Visit</h3>
+                  <p className="text-xs text-gray-500">
+                    {rescheduleVisit.farmer_name || 'Farmer'} {rescheduleVisit.farmer_phone ? `· ${rescheduleVisit.farmer_phone}` : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close reschedule modal"
+                onClick={() => { if (!rescheduling) setRescheduleVisit(null); }}
+                className="text-gray-400 hover:text-gray-600 p-1"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleRescheduleSubmit} className="p-6 space-y-4">
+              <div className="bg-gray-50 rounded-xl p-3 border border-gray-100 text-xs space-y-1">
+                <div className="flex justify-between gap-2">
+                  <span className="text-gray-500">Crop</span>
+                  <span className="font-semibold text-gray-800">{rescheduleVisit.crop_type || 'Crop not specified'}</span>
+                </div>
+                {rescheduleVisit.crop_address && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-gray-500">Location</span>
+                    <span className="text-gray-700 text-right truncate max-w-[220px]">{rescheduleVisit.crop_address}</span>
+                  </div>
+                )}
+              </div>
+              <div>
+                <label className="label text-xs">New Scheduled Date *</label>
+                <input
+                  type="date"
+                  required
+                  value={rescheduleDate}
+                  onChange={(e) => setRescheduleDate(e.target.value)}
+                  className="input-field min-h-[42px] py-2"
+                />
+              </div>
+              <div className="modal-footer pt-2">
+                <button
+                  type="button"
+                  disabled={rescheduling}
+                  onClick={() => setRescheduleVisit(null)}
+                  className="btn-ghost"
+                >
+                  Cancel
+                </button>
+                <button type="submit" disabled={rescheduling} className="btn-primary flex items-center gap-2">
+                  {rescheduling ? (
+                    <div className="w-4 h-4 border-2 border-white/50 border-t-white rounded-full animate-spin" />
+                  ) : (
+                    <>
+                      <Calendar size={15} /> Save New Date
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

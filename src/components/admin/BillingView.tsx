@@ -6,7 +6,7 @@ import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-quer
 import ledgerService from '@/services/ledgerService';
 import adminService from '@/services/adminService';
 import { useAuth } from '@/context/AuthContext';
-import { FileText, Search, Printer, CheckCircle, IndianRupee, Plus, X } from 'lucide-react';
+import { FileText, Search, Printer, CheckCircle, IndianRupee, Plus, X, Shield } from 'lucide-react';
 import toast from 'react-hot-toast';
 import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
@@ -31,7 +31,7 @@ export default function BillingView() {
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState('');
-  const [refFilter, setRefFilter] = useState('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'completed' | 'seed_purchase' | 'grain_sale'>('all');
   const [payingId, setPayingId] = useState<string | null>(null);
   const [confirmPayTx, setConfirmPayTx] = useState<any>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -55,30 +55,51 @@ export default function BillingView() {
   const { data: farmersData = [] } = useQuery<any[]>({
     queryKey: ['billing-farmers-select'],
     queryFn: async () => {
-      const res = await adminService.getFarmers({ page_size: 100 });
+      const res: any = await adminService.getFarmers();
       return Array.isArray(res) ? res : (res?.farmers || res?.data || []);
     },
-    enabled: showCreateModal,
+    enabled: isSuperAdmin,
   });
 
   const { data: txResult, isLoading: txLoading, isFetching, isError, refetch } = useQuery<any>({
-    queryKey: ['admin-billing-tx', page, pageSize, refFilter, search, sort, order],
-    queryFn: () => ledgerService.getTransactionsPaginated({ page, page_size: pageSize, reference_type: refFilter, search, sort, order }),
+    queryKey: ['admin-billing-tx', page, pageSize, activeTab, search, sort, order],
+    queryFn: () =>
+      ledgerService.getTransactionsPaginated({
+        page,
+        page_size: pageSize,
+        reference_type: activeTab === 'seed_purchase' || activeTab === 'grain_sale' ? activeTab : undefined,
+        status: activeTab === 'pending' || activeTab === 'completed' ? activeTab : undefined,
+        search,
+        sort,
+        order,
+      }),
+    enabled: isSuperAdmin,
     placeholderData: keepPreviousData,
+    refetchOnMount: 'always',
+  });
+  const { data: summaryTxResult } = useQuery<any>({
+    queryKey: ['admin-billing-summary'],
+    queryFn: () => ledgerService.getTransactionsPaginated({ page: 1, page_size: 200, sort: 'created_at', order: 'desc' }),
+    enabled: isSuperAdmin,
+    refetchOnMount: 'always',
   });
   const transactions = useMemo<any[]>(() => txResult?.items || [], [txResult]);
+  const summaryTransactions = useMemo<any[]>(
+    () => summaryTxResult?.items || transactions,
+    [summaryTxResult, transactions]
+  );
   const pagination = txResult?.pagination || { page, page_size: pageSize, total: transactions.length, total_pages: 1 };
 
   const summary = useMemo(() => {
-    const collected = transactions
+    const collected = summaryTransactions
       .filter((t) => t.direction === 'debit' && t.status === 'completed')
       .reduce((s, t) => s + (parseFloat(t.amount) || 0), 0);
-    const paidOut = transactions
+    const paidOut = summaryTransactions
       .filter((t) => t.direction === 'credit' && t.status === 'completed')
       .reduce((s, t) => s + (parseFloat(t.amount) || 0), 0);
-    const pendingCount = transactions.filter((t) => t.status === 'pending').length;
+    const pendingCount = summaryTransactions.filter((t) => t.status === 'pending').length;
     return { collected, paidOut, pendingCount };
-  }, [transactions]);
+  }, [summaryTransactions]);
 
   const handleCreateTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -105,6 +126,7 @@ export default function BillingView() {
       setTxForm({ farmer_id: '', amount: '', direction: 'credit', reference_type: 'billing', status: 'pending', description: '' });
       setTxErrors({});
       queryClient.invalidateQueries({ queryKey: ['admin-billing-tx'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-billing-summary'] });
       queryClient.invalidateQueries({ queryKey: ['admin-transactions'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
     } catch (err: any) {
@@ -122,6 +144,7 @@ export default function BillingView() {
       toast.success(t('billing_payment_completed'));
       setConfirmPayTx(null);
       queryClient.invalidateQueries({ queryKey: ['admin-billing-tx'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-billing-summary'] });
       queryClient.invalidateQueries({ queryKey: ['admin-transactions'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
     } catch (err: any) {
@@ -217,7 +240,11 @@ export default function BillingView() {
   };
 
   const filteredTx = transactions.filter((t: any) => {
-    const matchType = refFilter === 'all' || t.reference_type === refFilter;
+    const matchType =
+      activeTab === 'all' ||
+      ((activeTab === 'pending' || activeTab === 'completed')
+        ? t.status === activeTab
+        : t.reference_type === activeTab);
     const name = t.farmer_name || t.description || '';
     const q = search.toLowerCase();
     const matchSearch =
@@ -229,6 +256,16 @@ export default function BillingView() {
       t.invoice_number?.toLowerCase().includes(q);
     return matchType && matchSearch;
   });
+
+  if (user && !isSuperAdmin) {
+    return (
+      <div className="glass-card p-10 text-center space-y-2 text-gray-500">
+        <Shield size={32} className="mx-auto text-gray-300" />
+        <p className="font-semibold text-gray-700">Restricted to Super Admins</p>
+        <p className="text-xs text-gray-400">Billing &amp; invoice administration requires a Super Admin account.</p>
+      </div>
+    );
+  }
 
   if (isError) {
     return (
@@ -286,14 +323,15 @@ export default function BillingView() {
           <div className="tab-nav mb-0 flex-shrink-0">
             {[
               { id: 'all', label: 'All' },
+              { id: 'pending', label: 'Pending' },
+              { id: 'completed', label: 'Completed' },
               { id: 'seed_purchase', label: 'Seed Purchases' },
               { id: 'grain_sale', label: 'Grain Sales' },
-              { id: 'billing', label: 'Billing' },
             ].map(tab => (
               <button
                 key={tab.id}
-                onClick={() => { setRefFilter(tab.id); resetPage(); }}
-                className={`tab-btn ${refFilter === tab.id ? 'active' : ''}`}
+                onClick={() => { setActiveTab(tab.id as any); resetPage(); }}
+                className={`tab-btn ${activeTab === tab.id ? 'active' : ''}`}
               >
                 {tab.label}
               </button>
@@ -317,10 +355,10 @@ export default function BillingView() {
           ) : filteredTx.length === 0 ? (
             <div className="text-center py-8 text-gray-400 text-sm space-y-2">
               <p>No billing transactions found.</p>
-              {(search || refFilter !== 'all') && (
+              {(search || activeTab !== 'all') && (
                 <button
                   type="button"
-                  onClick={() => { setSearch(''); setRefFilter('all'); resetPage(); }}
+                  onClick={() => { setSearch(''); setActiveTab('all'); resetPage(); }}
                   className="text-xs font-semibold text-primary-600 hover:underline"
                 >
                   Clear filters
@@ -396,10 +434,10 @@ export default function BillingView() {
                 <tr>
                   <td colSpan={6} className="text-center py-8 text-gray-400">
                     <p>No billing transactions found.</p>
-                    {(search || refFilter !== 'all') && (
+                    {(search || activeTab !== 'all') && (
                       <button
                         type="button"
-                        onClick={() => { setSearch(''); setRefFilter('all'); resetPage(); }}
+                        onClick={() => { setSearch(''); setActiveTab('all'); resetPage(); }}
                         className="mt-2 text-xs font-semibold text-primary-600 hover:underline"
                       >
                         Clear filters

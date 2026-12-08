@@ -6,8 +6,8 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/context/AuthContext';
 import {
-  LayoutDashboard, Users, UserCheck, LogOut, Menu, X, Globe, DollarSign,
-  Package, Warehouse, Calendar, MapPin, BarChart2, TrendingUp, Wheat, FileText, User, ShoppingBag, Database, ClipboardCheck, Landmark, Sprout
+  LayoutDashboard, Users, UserCheck, LogOut, Menu, X, Globe,
+  Package, Warehouse, Calendar, MapPin, BarChart2, TrendingUp, Wheat, FileText, User, ShoppingBag, Settings, Receipt, CreditCard
 } from 'lucide-react';
 import NotificationCenter from '@/components/shared/NotificationCenter';
 import LiveMarketRatesWidget from '@/components/shared/LiveMarketRatesWidget';
@@ -86,32 +86,33 @@ export default function SuperAdminDashboardLayout({
   }, []);
 
   const navItems = [
-    // Super Admin Section
-    { type: 'header', label: t('super_admin_portal') || 'Super Admin' },
-    { to: '/admin/dashboard', icon: <LayoutDashboard size={18} />, label: t('dashboard'), end: true },
-    { to: '/admin/dashboard/managers', icon: <UserCheck size={18} />, label: t('manage_admins') },
-    { to: '/admin/dashboard/farmers', icon: <Users size={18} />, label: t('all_farmers') || 'All Farmers' },
-    { to: '/admin/dashboard/credits', icon: <DollarSign size={18} />, label: t('credits') || 'Credits' },
-    { to: '/admin/dashboard/cache', icon: <Database size={18} />, label: t('cache_management', 'Cache Management') },
+    // Overview
+    { type: 'header', label: 'Overview' },
+    { to: '/admin/dashboard', icon: <LayoutDashboard size={18} />, label: 'Dashboard', end: true },
 
-    // Operational Section
-    { type: 'header', label: t('operational_portal') || 'Operational Portal' },
-    { to: '/admin/dashboard/op', icon: <LayoutDashboard size={18} />, label: t('op_dashboard') || 'Op. Dashboard', end: true },
-    { to: '/admin/dashboard/op/farmers', icon: <Users size={18} />, label: t('farmers') },
-    { to: '/admin/dashboard/op/bank-requests', icon: <Landmark size={18} />, label: t('bank_requests', 'Bank Requests') },
-    { to: '/admin/dashboard/op/crops', icon: <Sprout size={18} />, label: t('crops_cycles', 'Crops & Cycles') },
-    { to: '/admin/dashboard/op/seeds', icon: <Package size={18} />, label: t('seeds_inventory') },
-    { to: '/admin/dashboard/op/seed-purchases', icon: <ShoppingBag size={18} />, label: t('seed_purchases') || 'Seed Purchases' },
-    { to: '/admin/dashboard/op/warehouse', icon: <Warehouse size={18} />, label: t('warehouse') },
-    { to: '/admin/dashboard/op/booking-slots', icon: <Calendar size={18} />, label: t('booking_slot') },
-    { to: '/admin/dashboard/op/billing', icon: <DollarSign size={18} />, label: t('billing_invoices', 'Billing & Invoices') },
-    { to: '/admin/dashboard/op/visits', icon: <MapPin size={18} />, label: t('farm_visits') },
-    { to: '/admin/dashboard/op/reports', icon: <BarChart2 size={18} />, label: t('reports') },
-    { to: '/admin/dashboard/op/market-rates', icon: <TrendingUp size={18} />, label: t('market_rates') },
-    { to: '/admin/dashboard/op/grain-sales', icon: <Wheat size={18} />, label: t('grain_sales') },
-    { to: '/admin/dashboard/op/procurement', icon: <ClipboardCheck size={18} />, label: t('grain_procurement') },
-    { to: '/admin/dashboard/op/event-logs', icon: <FileText size={18} />, label: t('event_logs') },
-    { to: '/admin/dashboard/op/profile', icon: <User size={18} />, label: t('profile_settings') },
+    // Operations
+    { type: 'header', label: 'Operations' },
+    { to: '/admin/dashboard/op/seed-purchases', icon: <ShoppingBag size={18} />, label: 'Seed Purchase' },
+    { to: '/admin/dashboard/op/seeds', icon: <Package size={18} />, label: 'Seeds Inventory' },
+    { to: '/admin/dashboard/op/warehouse', icon: <Warehouse size={18} />, label: 'Warehouse' },
+    { to: '/admin/dashboard/op/booking-slots', icon: <Calendar size={18} />, label: 'Booking Slot' },
+    { to: '/admin/dashboard/op/billing', icon: <Receipt size={18} />, label: 'Billing & Invoices' },
+    { to: '/admin/dashboard/op/visits', icon: <MapPin size={18} />, label: 'Farm Visits' },
+    { to: '/admin/dashboard/op/grain-sales', icon: <Wheat size={18} />, label: 'Grain Sales' },
+    { to: '/admin/dashboard/op/market-rates', icon: <TrendingUp size={18} />, label: 'Market Rates' },
+    { to: '/admin/dashboard/op/reports', icon: <BarChart2 size={18} />, label: 'Reports & Analytics' },
+    { to: '/admin/dashboard/op/event-logs', icon: <FileText size={18} />, label: 'Event Logs' },
+
+    // Administration
+    { type: 'header', label: 'Administration' },
+    { to: '/admin/dashboard/managers', icon: <UserCheck size={18} />, label: 'Managers' },
+    { to: '/admin/dashboard/farmers', icon: <Users size={18} />, label: 'Farmers' },
+    { to: '/admin/dashboard/credits', icon: <CreditCard size={18} />, label: 'Credits' },
+
+    // Account
+    { type: 'header', label: 'Account' },
+    { to: '/admin/dashboard/op/profile', icon: <User size={18} />, label: 'My Account' },
+    { to: '/admin/dashboard/op/settings', icon: <Settings size={18} />, label: 'Settings' },
   ];
 
   const changeLang = (code: string) => {
@@ -209,13 +210,13 @@ export default function SuperAdminDashboardLayout({
               );
             })}
           </nav>
-          <div className="p-3 border-t border-white/10">
+          <div className="p-3 border-t border-white/10 shrink-0">
             <button
               onClick={handleLogout}
               className="sidebar-link w-full text-red-300 hover:text-red-200 hover:bg-red-500/20"
             >
               <LogOut size={18} />
-              <span>Logout</span>
+              <span>Log out</span>
             </button>
           </div>
         </div>

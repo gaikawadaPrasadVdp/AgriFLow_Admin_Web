@@ -18,7 +18,7 @@ export default function WarehouseView() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const { page, pageSize, sort, order, setPage, setPageSize, setSortOrder } = usePagination(10, 'name', 'asc');
+  const { page, pageSize, sort, order, setPage, setPageSize, setSortOrder } = usePagination(10, 'created_at', 'desc');
   const [showModal, setShowModal] = useState(false);
   const [editingWarehouse, setEditingWarehouse] = useState<any>(null);
   const [saving, setSaving] = useState(false);
@@ -79,6 +79,16 @@ export default function WarehouseView() {
     queryKey: ['admin-warehouse-slots', selectedInventory?.id],
     queryFn: () => warehouseService.getWarehouseSlotsList(selectedInventory.id),
     enabled: !!selectedInventory,
+    ...CACHE_TIMES.SHORT
+  });
+
+  const { data: warehouseInventory = [], isLoading: inventoryLoading } = useQuery<any[]>({
+    queryKey: ['admin-warehouse-inventory', selectedInventory?.id],
+    queryFn: () =>
+      typeof warehouseService.getWarehouseInventory === 'function'
+        ? warehouseService.getWarehouseInventory(selectedInventory.id)
+        : Promise.resolve(selectedInventory?.inventory || []),
+    enabled: !!selectedInventory?.id,
     ...CACHE_TIMES.SHORT
   });
 
@@ -200,6 +210,7 @@ export default function WarehouseView() {
       toast.success('Inventory added');
       setShowInvModal(false);
       setInvForm({ grain_type: 'Rice', custom_type: '', quantity_kg: '' });
+      queryClient.invalidateQueries({ queryKey: ['admin-warehouse-inventory', selectedInventory.id] });
       queryClient.invalidateQueries({ queryKey: ['admin-warehouses'] });
     } catch (err: any) { toast.error(err.message || 'Failed to add inventory'); }
     finally { setSaving(false); }
@@ -252,6 +263,7 @@ export default function WarehouseView() {
             }}
             className="input-field w-44 py-2 text-xs"
           >
+            <option value="created_at:desc">Sort: Newest First</option>
             <option value="name:asc">Sort: Name (A-Z)</option>
             <option value="name:desc">Sort: Name (Z-A)</option>
             <option value="current_load_kg:desc">Sort: Highest Load</option>
@@ -351,16 +363,21 @@ export default function WarehouseView() {
                   <button onClick={() => setShowInvModal(true)} className="btn-secondary btn-sm flex items-center gap-1"><Plus size={14} /> {t('add_inv', 'Add Inv')}</button>
                 </div>
               </div>
-              {selectedInventory.inventory.length === 0 ? <p className="text-gray-400 text-sm py-4">{t("no_inventory_data")}</p> : (
+              {inventoryLoading ? (
+                <div className="space-y-2.5">
+                  <Skeleton className="h-14 w-full" />
+                  <Skeleton className="h-14 w-full" />
+                </div>
+              ) : warehouseInventory.length === 0 ? <p className="text-gray-400 text-sm py-4">{t("no_inventory_data")}</p> : (
                 <div className="space-y-3">
-                  {selectedInventory.inventory.map((inv: any) => (
+                  {warehouseInventory.map((inv: any) => (
                     <div key={inv.id || inv.grain_type} className="flex items-center justify-between p-3 border border-gray-100 rounded-xl bg-gray-50">
                       <div>
                         <p className="font-semibold text-gray-800">{inv.grain_type}</p>
                         {inv.last_updated && <p className="text-[10px] text-gray-500">{t("updated")}: {new Date(inv.last_updated).toLocaleDateString()}</p>}
                       </div>
                       <div className="text-right">
-                        <p className="font-bold text-primary-700">{kgToQuintals(inv.quantity_kg, 2).toLocaleString('en-IN')} Quintals</p>
+                        <p className="font-bold text-primary-700">{kgToQuintals(inv.quantity_kg, 4).toLocaleString('en-IN')} Quintals</p>
                         <p className="text-[10px] text-gray-500">{((inv.quantity_kg / (selectedInventory.total_capacity_kg || 1)) * 100).toFixed(1)}% of total cap</p>
                       </div>
                     </div>

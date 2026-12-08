@@ -120,11 +120,15 @@ export const adminService = {
       pagination: res.pagination,
     };
   },
-  async getFarmers(status, search) {
+  async getFarmers(statusOrOpts, searchArg) {
+    const isObj = statusOrOpts && typeof statusOrOpts === 'object';
+    const status = isObj ? statusOrOpts.status : statusOrOpts;
+    const search = isObj ? statusOrOpts.search : searchArg;
+    const pageSize = (isObj && statusOrOpts.page_size) ? statusOrOpts.page_size : 100;
     const res = await apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, {
       status: status && status !== 'all' ? status : undefined,
       search: search || undefined,
-      page_size: 100
+      page_size: pageSize
     });
     const list = Array.isArray(res) ? res : res?.data || [];
     const mapped = list.map((f) => ({

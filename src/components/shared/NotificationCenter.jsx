@@ -21,9 +21,18 @@ export default function NotificationCenter() {
   const dropdownRef = useRef(null);
 
   const notifKey = ['notifications', user?.id];
+  const unreadKey = ['notifications-unread-count', user?.id];
   const { data: notifications = [] } = useQuery({
     queryKey: notifKey,
     queryFn: () => notificationService.getNotifications(user.id),
+    enabled: !!user?.id,
+    refetchInterval: sseConnected ? false : 30_000,
+    ...CACHE_TIMES.REALTIME
+  });
+
+  const { data: serverUnreadCount } = useQuery({
+    queryKey: unreadKey,
+    queryFn: () => notificationService.getUnreadCount(),
     enabled: !!user?.id,
     refetchInterval: sseConnected ? false : 30_000,
     ...CACHE_TIMES.REALTIME
@@ -46,11 +55,17 @@ export default function NotificationCenter() {
         };
         es.addEventListener('notification.created', () => {
           queryClient.invalidateQueries({ queryKey: ['notifications'] });
+          queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] });
+          window.dispatchEvent(new CustomEvent('notifications:updated'));
         });
-        es.addEventListener('data.changed', () => {
+        const handleDashboardChanged = () => {
           queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
           queryClient.invalidateQueries({ queryKey: ['notifications'] });
-        });
+          queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] });
+          window.dispatchEvent(new CustomEvent('notifications:updated'));
+        };
+        es.addEventListener('dashboard.changed', handleDashboardChanged);
+        es.addEventListener('data.changed', handleDashboardChanged);
         es.onerror = () => {
           if (!cancelled) setSseConnected(false);
           es?.close();
@@ -91,6 +106,8 @@ export default function NotificationCenter() {
     try {
       await notificationService.markSingleRead(user.id, notifId);
       queryClient.setQueryData(notifKey, (prev = []) => prev.map(n => n.id === notifId ? { ...n, is_read: true } : n));
+      queryClient.invalidateQueries({ queryKey: unreadKey });
+      window.dispatchEvent(new CustomEvent('notifications:updated'));
     } catch (err) {
       console.error('Failed to mark notification read', err);
     }
@@ -100,12 +117,44 @@ export default function NotificationCenter() {
     try {
       await notificationService.markAllRead(user.id);
       queryClient.setQueryData(notifKey, (prev = []) => prev.map(n => ({ ...n, is_read: true })));
+      queryClient.setQueryData(unreadKey, 0);
+      window.dispatchEvent(new CustomEvent('notifications:updated'));
     } catch (err) {
       console.error('Failed to mark read', err);
     }
   };
 
-  const unreadCount = notifications.filter(n => !n.is_read).length;
+  const unreadCount = typeof serverUnreadCount === 'number'
+    ? serverUnreadCount
+    : notifications.filter(n => !n.is_read).length;
+
+  const resolveNotificationRoute = (notif) => {
+    const isSuperAdmin = user?.role === 'super_admin' || user?.role === 'admin';
+    const basePath = isSuperAdmin ? '/admin/dashboard/op' : '/manager/dashboard';
+    switch (notif?.reference_type) {
+      case 'seed_purchase':
+        return `${basePath}/seed-purchases`;
+      case 'booking_slot':
+        return `${basePath}/booking-slots`;
+      case 'farm_visit':
+      case 'crop':
+        return `${basePath}/visits`;
+      case 'grain_sale':
+        return `${basePath}/grain-sales`;
+      case 'warehouse':
+        return `${basePath}/warehouse`;
+      case 'transaction':
+        return isSuperAdmin ? '/admin/dashboard/credits' : null;
+      case 'farmer':
+      case 'user':
+        return isSuperAdmin ? '/admin/dashboard/farmers' : '/manager/dashboard/farmers';
+      case 'bank_request':
+      case 'bank_change_request':
+        return isSuperAdmin ? '/admin/dashboard/op/bank-requests' : null;
+      default:
+        return null;
+    }
+  };
 
   const getIcon = (type) => {
     switch (type) {
@@ -141,6 +190,11 @@ export default function NotificationCenter() {
       await markOneRead(notif.id);
       toast.success('Action completed');
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] });
+      const targetRoute = resolveNotificationRoute(notif);
+      if (targetRoute) {
+        router.push(targetRoute);
+      }
     } catch (err) {
       toast.error(err?.message || 'Failed to process action');
     }
@@ -151,6 +205,11 @@ export default function NotificationCenter() {
     setIsOpen(false);
     if (!notif.is_read) {
       markOneRead(notif.id);
+    }
+    const targetRoute = resolveNotificationRoute(notif);
+    if (targetRoute && !['farmer', 'user', 'bank_request', 'bank_change_request', 'booking_slot', 'seed_purchase', 'grain_sale'].includes(notif.reference_type)) {
+      setSelectedNotif(null);
+      router.push(targetRoute);
     }
   };
 

@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, useEffect } from 'react';
 import authService from '../services/authService';
-import apiClient, { clearLegacyAuthStorage } from '../lib/api/client';
+import apiClient, { clearLegacyAuthStorage, getCsrfToken } from '../lib/api/client';
 import { API_ENDPOINTS } from '../lib/api/config';
 import i18n from '../lib/i18n';
 
@@ -17,6 +17,12 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     clearLegacyAuthStorage();
     const restoreSession = async () => {
+      if (typeof document !== 'undefined' && !getCsrfToken()) {
+        setUser(null);
+        setProfile(null);
+        setLoading(false);
+        return;
+      }
       try {
         const freshUser = await authService.getCurrentUser();
         if (freshUser) {
@@ -45,6 +51,19 @@ export function AuthProvider({ children }) {
     };
 
     restoreSession();
+
+    const handleSessionExpired = () => {
+      setUser(null);
+      setProfile(null);
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('agriflow:session-expired', handleSessionExpired);
+    }
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('agriflow:session-expired', handleSessionExpired);
+      }
+    };
   }, []);
 
   // Persist language changes to backend /users/me when authenticated
