@@ -18,7 +18,8 @@ export default function GrainSalesAdminView() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const isSuperAdmin = user?.role === 'super_admin';
+  const canManageGrainSales =
+    user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'manager';
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
   const [search, setSearch] = useState('');
@@ -26,7 +27,14 @@ export default function GrainSalesAdminView() {
   const [showLogModal, setShowLogModal] = useState(false);
   const [selectedSale, setSelectedSale] = useState<any>(null);
   const [reviewTarget, setReviewTarget] = useState<any>(null);
-  const [reviewForm, setReviewForm] = useState({ good_qty: '', bad_qty: '0', rejection_reason: '', approve: true });
+  const [reviewForm, setReviewForm] = useState({
+    good_qty: '',
+    bad_qty: '0',
+    total_amount: '',
+    amountEdited: false,
+    rejection_reason: '',
+    approve: true,
+  });
   const [yieldTarget, setYieldTarget] = useState<any>(null);
   const [yieldForm, setYieldForm] = useState({ good_qty: '', waste_qty: '0' });
   const [payTarget, setPayTarget] = useState<any>(null);
@@ -66,6 +74,7 @@ export default function GrainSalesAdminView() {
   const { data: salesResult, isLoading: loading, isFetching } = useQuery<any>({
     queryKey: ['admin-grain-sales', page, pageSize, filter, search, sort, order],
     queryFn: () => managerService.getGrainSalesPaginated({ page, page_size: pageSize, status: filter, search, sort, order }),
+    enabled: !!user?.id,
     placeholderData: keepPreviousData,
   });
   const sales = salesResult?.items || [];
@@ -73,24 +82,38 @@ export default function GrainSalesAdminView() {
 
   const { data: farmersData, isLoading: farmersLoading } = useQuery<any>({
     queryKey: ['admin-farmers'],
-    queryFn: () => adminService.getFarmers()
+    queryFn: () => adminService.getFarmers(),
+    enabled: !!user?.id,
   });
   const farmers = Array.isArray(farmersData) ? farmersData : (farmersData?.farmers || []);
 
   const invalidateGrainQueries = () => {
     queryClient.invalidateQueries({ queryKey: ['admin-grain-sales'] });
     queryClient.invalidateQueries({ queryKey: ['admin-transactions'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-billing-tx'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-billing-summary'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-warehouses'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-warehouse-inventory'] });
     queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
   };
 
   const openReviewModal = (sale: any, approve = true) => {
-    const rawQ = kgToQuintals(sale.raw_material_kg || 0, 2);
-    const defaultGood = sale.good_material_kg > 0 ? kgToQuintals(sale.good_material_kg, 2) : rawQ;
-    const defaultBad = kgToQuintals(sale.wastage_kg || 0, 2);
+    const rawQ = kgToQuintals(sale.raw_material_kg || 0, 4);
+    const defaultGood = sale.good_material_kg > 0 ? kgToQuintals(sale.good_material_kg, 4) : rawQ;
+    const defaultBad = kgToQuintals(sale.wastage_kg || 0, 4);
+    const rate = Number(sale.price_per_kg || sale.offered_price_per_kg || 0);
+    const computedTotal = rate > 0 ? Math.round(quintalsToKg(defaultGood) * rate) : 0;
+    const initialTotal = sale.total_amount && Number(sale.total_amount) > 0
+      ? String(Math.round(Number(sale.total_amount)))
+      : computedTotal > 0
+        ? String(computedTotal)
+        : '';
     setReviewTarget(sale);
     setReviewForm({
       good_qty: String(defaultGood),
       bad_qty: String(defaultBad),
+      total_amount: initialTotal,
+      amountEdited: false,
       rejection_reason: '',
       approve,
     });
@@ -102,13 +125,21 @@ export default function GrainSalesAdminView() {
     const goodKg = quintalsToKg(parseFloat(reviewForm.good_qty) || 0);
     const badKg = quintalsToKg(parseFloat(reviewForm.bad_qty) || 0);
     if (goodKg < 0 || badKg < 0) return toast.error('Quantities cannot be negative');
+    let parsedTotalAmount: number | null = null;
     if (reviewForm.approve) {
       if (goodKg <= 0) return toast.error('Good quantity must be greater than 0 to approve');
       const rawKg = Number(reviewTarget.raw_material_kg || 0);
       if (rawKg > 0 && Math.abs((goodKg + badKg) - rawKg) > 0.01) {
         return toast.error(
-          `Good + Bad quantity (${kgToQuintals(goodKg + badKg, 2)} Q) must equal raw intake (${kgToQuintals(rawKg, 2)} Q)`
+          `Good + Bad quantity (${kgToQuintals(goodKg + badKg, 4)} Q) must equal raw intake (${kgToQuintals(rawKg, 4)} Q)`
         );
+      }
+      if (reviewForm.total_amount.trim() !== '') {
+        const amt = parseFloat(reviewForm.total_amount);
+        if (isNaN(amt) || amt <= 0) {
+          return toast.error('Total payout amount must be greater than 0');
+        }
+        parsedTotalAmount = amt;
       }
     }
     if (!reviewForm.approve && !reviewForm.rejection_reason.trim()) {
@@ -123,6 +154,7 @@ export default function GrainSalesAdminView() {
         bad_quantity_kg: badKg,
         rejection_reason: reviewForm.rejection_reason.trim() || null,
         approve: reviewForm.approve,
+        ...(parsedTotalAmount !== null ? { total_amount: parsedTotalAmount } : {}),
       });
       toast.success(reviewForm.approve ? 'Grain sale approved!' : 'Grain sale rejected');
       setReviewTarget(null);
@@ -138,8 +170,8 @@ export default function GrainSalesAdminView() {
   const openYieldModal = (sale: any) => {
     setYieldTarget(sale);
     setYieldForm({
-      good_qty: String(kgToQuintals(sale.good_material_kg || 0, 2)),
-      waste_qty: String(kgToQuintals(sale.wastage_kg || 0, 2)),
+      good_qty: String(kgToQuintals(sale.good_material_kg || 0, 4)),
+      waste_qty: String(kgToQuintals(sale.wastage_kg || 0, 4)),
     });
   };
 
@@ -150,7 +182,7 @@ export default function GrainSalesAdminView() {
     const wasteKg = quintalsToKg(parseFloat(yieldForm.waste_qty || '0'));
     if (isNaN(goodKg) || isNaN(wasteKg) || goodKg < 0 || wasteKg < 0) return toast.error('Quantities cannot be negative');
     if (yieldTarget.raw_material_kg > 0 && goodKg + wasteKg > yieldTarget.raw_material_kg + 1) {
-      return toast.error(`Good + Wastage cannot exceed raw material (${kgToQuintals(yieldTarget.raw_material_kg, 2)} Qtl)`);
+      return toast.error(`Good + Wastage cannot exceed raw material (${kgToQuintals(yieldTarget.raw_material_kg, 4)} Qtl)`);
     }
 
     setActionLoading(true);
@@ -175,6 +207,10 @@ export default function GrainSalesAdminView() {
   const handlePaySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payTarget) return;
+    if (Number(payTarget.total_amount || 0) <= 0) {
+      toast.error('Total payout must be greater than ₹0 before marking as paid.');
+      return;
+    }
     setActionLoading(true);
     try {
       await managerService.payGrainSale(payTarget.id, payRef.trim() || undefined, user?.id);
@@ -308,11 +344,11 @@ export default function GrainSalesAdminView() {
                 <span className={`badge ${statusBadge(s.status)}`}>{s.status}</span>
               </div>
               <div className="flex justify-between text-xs text-gray-500">
-                <span>{kgToQuintals(s.good_material_kg || s.raw_material_kg, 1)} Quintals {s.good_material_kg > 0 ? 'good' : 'offered'}</span>
+                <span>{kgToQuintals(s.good_material_kg || s.raw_material_kg, 4)} Quintals {s.good_material_kg > 0 ? 'good' : 'offered'}</span>
                 <span className="font-semibold text-gray-700">₹{(s.total_amount || 0).toLocaleString('en-IN')}</span>
               </div>
               <div className="flex gap-2 flex-wrap pt-1" onClick={e => e.stopPropagation()}>
-                {isSuperAdmin && (s.status === 'pending' || s.status === 'received') && (
+                {canManageGrainSales && (s.status === 'pending' || s.status === 'received') && (
                   <button onClick={() => openReviewModal(s, true)} className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-primary-50 text-primary-700 hover:bg-primary-100 flex items-center gap-1">
                     <ClipboardCheck size={12} /> {t('review', 'Review')}
                   </button>
@@ -322,7 +358,7 @@ export default function GrainSalesAdminView() {
                     <Edit2 size={12} /> {t('edit_yield', 'Edit Yield')}
                   </button>
                 )}
-                {isSuperAdmin && s.status === 'approved' && (
+                {canManageGrainSales && s.status === 'approved' && (
                   <button onClick={() => openPayModal(s)} className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-green-600 text-white hover:bg-green-700 flex items-center gap-1">
                     <IndianRupee size={12} /> {t('pay_farmer', 'Pay Farmer')}
                   </button>
@@ -370,7 +406,7 @@ export default function GrainSalesAdminView() {
                         <span className="ml-2 badge bg-gray-100 text-gray-600">{t('grade')} {s.grade}</span>
                       </td>
                       <td className="text-green-600 font-semibold">
-                        {kgToQuintals(s.good_material_kg || s.raw_material_kg, 1)}
+                        {kgToQuintals(s.good_material_kg || s.raw_material_kg, 4)}
                         {s.good_material_kg === 0 && s.raw_material_kg > 0 && <span className="ml-1 text-[10px] text-gray-400">(offered)</span>}
                       </td>
                       <td className="font-bold">₹{(s.total_amount || 0).toLocaleString('en-IN')}</td>
@@ -378,7 +414,7 @@ export default function GrainSalesAdminView() {
                       <td className="text-xs">{new Date(s.created_at).toLocaleDateString('en-IN')}</td>
                       <td onClick={e => e.stopPropagation()}>
                         <div className="flex gap-1.5 items-center flex-wrap">
-                          {isSuperAdmin && (s.status === 'pending' || s.status === 'received') && (
+                          {canManageGrainSales && (s.status === 'pending' || s.status === 'received') && (
                             <button onClick={() => openReviewModal(s, true)} className="text-xs bg-primary-50 text-primary-700 hover:bg-primary-100 font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1">
                               <ClipboardCheck size={12} /> {t('review', 'Review')}
                             </button>
@@ -388,7 +424,7 @@ export default function GrainSalesAdminView() {
                               <Edit2 size={12} /> {t('edit_yield', 'Edit Yield')}
                             </button>
                           )}
-                          {isSuperAdmin && s.status === 'approved' && (
+                          {canManageGrainSales && s.status === 'approved' && (
                             <button onClick={() => openPayModal(s)} className="text-xs bg-green-600 text-white hover:bg-green-700 font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1">
                               <IndianRupee size={12} /> {t('pay_farmer', 'Pay')}
                             </button>
@@ -454,9 +490,9 @@ export default function GrainSalesAdminView() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-4">
-                <div>
-                  <label className="label">Total Raw Qty (Quintals) *</label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                <div className="flex flex-col">
+                  <label className="label leading-tight mb-1.5">Total Raw Qty (Qtl) *</label>
                   <input type="number" step="0.1" min="0.1" value={form.raw_material_kg} onChange={e => {
                     const raw = e.target.value;
                     setForm(f => {
@@ -464,10 +500,10 @@ export default function GrainSalesAdminView() {
                       const r = parseFloat(raw) || 0;
                       return { ...f, raw_material_kg: raw, wastage_kg: (r - good) > 0 ? (r - good).toFixed(2) : '0' };
                     });
-                  }} className="input-field" placeholder="e.g. 10" required />
+                  }} className="input-field min-h-[42px]" placeholder="e.g. 10" required />
                 </div>
-                <div>
-                  <label className="label">Good Qty (Quintals) *</label>
+                <div className="flex flex-col">
+                  <label className="label leading-tight mb-1.5">Good Qty (Qtl) *</label>
                   <input type="number" step="0.1" min="0" value={form.good_material_kg} onChange={e => {
                     const good = e.target.value;
                     setForm(f => {
@@ -475,11 +511,11 @@ export default function GrainSalesAdminView() {
                       const g = parseFloat(good) || 0;
                       return { ...f, good_material_kg: good, wastage_kg: (raw - g) > 0 ? (raw - g).toFixed(2) : '0' };
                     });
-                  }} className="input-field" placeholder="e.g. 9.5" required />
+                  }} className="input-field min-h-[42px]" placeholder="e.g. 9.5" required />
                 </div>
-                <div>
-                  <label className="label">Wastage (Quintals)</label>
-                  <input type="number" step="0.1" min="0" value={form.wastage_kg} onChange={e => setForm(f => ({ ...f, wastage_kg: e.target.value }))} className="input-field" placeholder="e.g. 0.5" />
+                <div className="flex flex-col">
+                  <label className="label leading-tight mb-1.5">Wastage (Qtl)</label>
+                  <input type="number" step="0.1" min="0" value={form.wastage_kg} onChange={e => setForm(f => ({ ...f, wastage_kg: e.target.value }))} className="input-field min-h-[42px]" placeholder="e.g. 0.5" />
                 </div>
               </div>
 
@@ -512,9 +548,9 @@ export default function GrainSalesAdminView() {
               ['Farmer Address', selectedSale.farmer_address || '-'],
               ['Crop Type', selectedSale.grain_type],
               ['Grade', `Grade ${selectedSale.grade}`],
-              ['Raw Material', `${kgToQuintals(selectedSale.raw_material_kg, 1)} Quintals`],
-              ['Good Qty', `${kgToQuintals(selectedSale.good_material_kg, 1)} Quintals`],
-              ['Wastage', `${kgToQuintals(selectedSale.wastage_kg || 0, 1)} Quintals`],
+              ['Raw Material', `${kgToQuintals(selectedSale.raw_material_kg, 4)} Quintals`],
+              ['Good Qty', `${kgToQuintals(selectedSale.good_material_kg, 4)} Quintals`],
+              ['Wastage', `${kgToQuintals(selectedSale.wastage_kg || 0, 4)} Quintals`],
               ...(selectedSale.offered_price_per_kg ? [['Offered Rate', `₹${selectedSale.offered_price_per_kg}/kg`]] : []),
               ...(selectedSale.price_per_kg ? [['Approved Rate', `₹${selectedSale.price_per_kg}/kg`]] : []),
               ['Est. Amount', `₹${(selectedSale.total_amount || 0).toLocaleString('en-IN')}`],
@@ -531,7 +567,7 @@ export default function GrainSalesAdminView() {
               <span className={`badge ${statusBadge(selectedSale.status)}`}>{selectedSale.status}</span>
             </div>
             <div className="flex gap-2 pt-2">
-              {isSuperAdmin && (selectedSale.status === 'pending' || selectedSale.status === 'received') && (
+              {canManageGrainSales && (selectedSale.status === 'pending' || selectedSale.status === 'received') && (
                 <button onClick={() => openReviewModal(selectedSale, true)} className="btn-primary flex-1 text-sm py-2">
                   {t('review', 'Review & Approve/Reject')}
                 </button>
@@ -541,7 +577,7 @@ export default function GrainSalesAdminView() {
                   {t('edit_yield', 'Edit Yield')}
                 </button>
               )}
-              {isSuperAdmin && selectedSale.status === 'approved' && (
+              {canManageGrainSales && selectedSale.status === 'approved' && (
                 <button onClick={() => openPayModal(selectedSale)} className="flex-1 text-sm py-2 bg-green-600 hover:bg-green-700 text-white rounded-xl font-semibold">
                   {t('pay_farmer', 'Pay Farmer')}
                 </button>
@@ -576,7 +612,17 @@ export default function GrainSalesAdminView() {
                 <div>
                   <label className="label">Good Quantity (Qtl)</label>
                   <input type="number" step="0.01" min="0" value={reviewForm.good_qty}
-                    onChange={e => setReviewForm(f => ({ ...f, good_qty: e.target.value }))} className="input-field" required />
+                    onChange={e => {
+                      const nextGood = e.target.value;
+                      const rate = Number(reviewTarget?.price_per_kg || reviewTarget?.offered_price_per_kg || 0);
+                      setReviewForm(f => ({
+                        ...f,
+                        good_qty: nextGood,
+                        ...( !f.amountEdited && rate > 0
+                          ? { total_amount: String(Math.round(quintalsToKg(parseFloat(nextGood) || 0) * rate)) }
+                          : {} ),
+                      }));
+                    }} className="input-field" required />
                 </div>
                 <div>
                   <label className="label">Wastage / Bad (Qtl)</label>
@@ -585,11 +631,11 @@ export default function GrainSalesAdminView() {
                 </div>
               </div>
               {reviewForm.approve && (
-                <div className="rounded-xl bg-primary-50/70 border border-primary-200/70 p-3 text-xs space-y-1 tabular-nums">
+                <div className="rounded-xl bg-primary-50/70 border border-primary-200/70 p-3 text-xs space-y-2.5 tabular-nums">
                   <div className="flex justify-between">
                     <span className="text-gray-600">Entered Split Total</span>
                     <span className="font-semibold text-gray-800">
-                      {((parseFloat(reviewForm.good_qty) || 0) + (parseFloat(reviewForm.bad_qty) || 0)).toFixed(2)} / {kgToQuintals(reviewTarget.raw_material_kg || 0, 2)} Qtl
+                      {parseFloat(((parseFloat(reviewForm.good_qty) || 0) + (parseFloat(reviewForm.bad_qty) || 0)).toFixed(4))} / {kgToQuintals(reviewTarget.raw_material_kg || 0, 4)} Qtl
                     </span>
                   </div>
                   {(reviewTarget.price_per_kg || reviewTarget.offered_price_per_kg) && (
@@ -600,6 +646,18 @@ export default function GrainSalesAdminView() {
                       </span>
                     </div>
                   )}
+                  <div className="pt-1 border-t border-primary-200/60">
+                    <label className="label text-xs mb-1">Payout Amount (₹) — Editable</label>
+                    <input
+                      type="number"
+                      step="1"
+                      min="1"
+                      placeholder="Enter final payout amount in ₹"
+                      value={reviewForm.total_amount}
+                      onChange={e => setReviewForm(f => ({ ...f, total_amount: e.target.value, amountEdited: true }))}
+                      className="input-field min-h-[38px] py-1.5 text-sm font-semibold text-green-800 bg-white"
+                    />
+                  </div>
                 </div>
               )}
               {(!reviewForm.approve || parseFloat(reviewForm.bad_qty) > 0) && (

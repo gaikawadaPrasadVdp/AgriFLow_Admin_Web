@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Modal, useModalDialog } from '@/components/ui/Modal';
 import SeedsInventoryView from '@/components/admin/SeedsInventoryView';
@@ -39,7 +39,11 @@ vi.mock('@/context/AuthContext', () => ({
 vi.mock('@/services/adminService', () => ({
   default: {
     getSeeds: () => mockGetSeeds(),
-    getWarehouses: () => Promise.resolve([{ id: 'wh-1', name: 'Central Warehouse' }]),
+    getWarehouses: () =>
+      Promise.resolve([
+        { id: 'wh-1', name: 'Central Warehouse A' },
+        { id: 'wh-2', name: 'Kurnool Central Warehouse Hub With Long Name' },
+      ]),
     createSeed: (data: any) => mockCreateSeed(data),
     updateSeed: (id: string, data: any) => mockUpdateSeed(id, data),
     deleteSeed: (id: string) => mockDeleteSeed(id),
@@ -62,6 +66,7 @@ function renderWithQuery(ui: React.ReactElement) {
 function ModalHarness({ isLoading = false }: { isLoading?: boolean }) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState('');
+  const [secondValue, setSecondValue] = useState('');
   return (
     <div>
       <button type="button" onClick={() => setOpen(true)}>
@@ -77,6 +82,11 @@ function ModalHarness({ isLoading = false }: { isLoading?: boolean }) {
           aria-label="Modal Input"
           value={value}
           onChange={(e) => setValue(e.target.value)}
+        />
+        <input
+          aria-label="Second Modal Input"
+          value={secondValue}
+          onChange={(e) => setSecondValue(e.target.value)}
         />
       </Modal>
     </div>
@@ -130,6 +140,14 @@ describe('Modal Spacebar Protection', () => {
     fireEvent.change(input, { target: { value: 'hello world' } });
     expect(dialog).toBeInTheDocument();
     expect(input).toHaveValue('hello world');
+
+    // Moving focus to second input and typing must NOT steal focus back to first input
+    const secondInput = screen.getByLabelText('Second Modal Input');
+    secondInput.focus();
+    fireEvent.change(secondInput, { target: { value: 'second field text' } });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(document.activeElement).toBe(secondInput);
+    expect(secondInput).toHaveValue('second field text');
 
     // Escape key closes modal
     fireEvent.keyDown(window, { key: 'Escape' });
@@ -188,13 +206,76 @@ describe('SeedsInventoryView — Grades, Live Photo, Preview & Spacebar Guard', 
     mockUploadBase64.mockResolvedValue({ url: 'https://cdn.example.com/seeds/captured.jpg' });
   });
 
-  it('renders existing seed thumbnail previews and grade badges in inventory list', async () => {
+  it('renders compact thumbnails, grade summary popover, and warehouse +N more popover', async () => {
+    mockGetSeeds.mockResolvedValue([
+      {
+        id: 'seed-1',
+        name: 'Sona Masoori',
+        variety: 'BPT-5204',
+        crop_type: 'Rice',
+        description: 'High yield paddy variety with very long description text',
+        price_per_kg: 65,
+        price_grade_a: 72,
+        price_grade_b: 65,
+        price_grade_c: 55,
+        stock_kg: 1200,
+        on_hold_kg: 0,
+        is_active: true,
+        image_url: 'https://cdn.example.com/seeds/sona.jpg',
+        warehouses: [
+          { id: 'w1', name: 'Central Warehouse A' },
+          { id: 'w2', name: 'Kurnool Central Warehouse Hub' },
+          { id: 'w3', name: 'PM Warehouse 6594931' },
+        ],
+      },
+      {
+        id: 'seed-2',
+        name: 'Single WH Seed',
+        variety: 'V1',
+        price_per_kg: 50,
+        stock_kg: 800,
+        on_hold_kg: 0,
+        is_active: true,
+        warehouses: [{ id: 'w1', name: 'Only Warehouse' }],
+      },
+      {
+        id: 'seed-3',
+        name: 'No WH Seed',
+        variety: 'V2',
+        price_per_kg: 40,
+        stock_kg: 600,
+        on_hold_kg: 0,
+        is_active: false,
+        warehouses: [],
+      },
+    ]);
+
     renderWithQuery(<SeedsInventoryView />);
 
     expect(await screen.findAllByText('Sona Masoori')).not.toHaveLength(0);
     expect(screen.getAllByAltText('Sona Masoori').length).toBeGreaterThan(0);
+
+    // Compact grades: shows GA: ₹72 + "+2 more" button; clicking opens grade prices popover
     expect(screen.getAllByText('GA: ₹72').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('GB: ₹65').length).toBeGreaterThan(0);
+    const gradeMoreBtns = screen.getAllByLabelText('View all 3 grade prices for Sona Masoori');
+    fireEvent.click(gradeMoreBtns[0]);
+    const gradeDialog = await screen.findByRole('dialog', { name: 'Grade prices for Sona Masoori' });
+    expect(within(gradeDialog).getByText('Grade B')).toBeInTheDocument();
+    expect(within(gradeDialog).getByText('₹65/kg')).toBeInTheDocument();
+    expect(within(gradeDialog).getByText('Grade C')).toBeInTheDocument();
+
+    // Compact warehouses: 0 -> Unassigned, 1 -> single pill, many -> 1 pill + "+2 more"
+    expect(screen.getAllByText('Unassigned').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Only Warehouse').length).toBeGreaterThan(0);
+    const whMoreBtns = screen.getAllByLabelText('View all 3 warehouses for Sona Masoori');
+    fireEvent.click(whMoreBtns[0]);
+    const whDialog = await screen.findByRole('dialog', { name: 'Warehouses for Sona Masoori' });
+    expect(within(whDialog).getByText('Kurnool Central Warehouse Hub')).toBeInTheDocument();
+    expect(within(whDialog).getByText('PM Warehouse 6594931')).toBeInTheDocument();
+
+    // Escape closes popover
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Warehouses for Sona Masoori' })).not.toBeInTheDocument();
   });
 
   it('creates seed with selected Grade A/B prices and keeps modal open when pressing Spacebar', async () => {
@@ -210,6 +291,29 @@ describe('SeedsInventoryView — Grades, Live Photo, Preview & Spacebar Guard', 
 
     // Modal must still be open after Spacebar
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    // Variety dropdown selection
+    const varietySelect = screen.getByLabelText('variety');
+    fireEvent.change(varietySelect, { target: { value: 'RNR-15048' } });
+
+    // Searchable Warehouse multi-select: 0 -> 1 -> 2 -> close & reopen preserves selection
+    const whTrigger = screen.getByRole('button', { name: 'Select warehouses' });
+    expect(whTrigger).toHaveTextContent('Select warehouses...');
+    fireEvent.click(whTrigger);
+    fireEvent.change(screen.getByLabelText('Search warehouses'), { target: { value: 'Kurnool' } });
+    expect(screen.queryByText('Central Warehouse A')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Kurnool Central Warehouse Hub With Long Name'));
+    expect(whTrigger).toHaveTextContent('Kurnool Central Warehouse Hub With Long Name');
+    fireEvent.change(screen.getByLabelText('Search warehouses'), { target: { value: '' } });
+    fireEvent.click(screen.getByLabelText('Central Warehouse A'));
+    expect(whTrigger).toHaveTextContent('2 warehouses selected');
+    // Close & reopen picker preserves selection
+    fireEvent.click(whTrigger);
+    expect(screen.queryByLabelText('Search warehouses')).not.toBeInTheDocument();
+    fireEvent.click(whTrigger);
+    expect(screen.getByLabelText('Central Warehouse A')).toBeChecked();
+    expect(screen.getByLabelText('Kurnool Central Warehouse Hub With Long Name')).toBeChecked();
+    fireEvent.click(whTrigger);
 
     const spinButtons = screen.getAllByRole('spinbutton');
     // spinButtons[0] = Base Price/kg, spinButtons[1] = Stock (Quintals)
@@ -236,11 +340,13 @@ describe('SeedsInventoryView — Grades, Live Photo, Preview & Spacebar Guard', 
     expect(mockCreateSeed).toHaveBeenCalledWith(
       expect.objectContaining({
         name: 'RNR 15048 Paddy',
+        variety: 'RNR-15048',
         price_per_kg: 70,
         price_grade_a: 78,
         price_grade_b: 70,
         price_grade_c: null,
         stock_kg: 1500,
+        warehouse_ids: expect.arrayContaining(['wh-1', 'wh-2']),
       })
     );
   });

@@ -6,9 +6,9 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/context/AuthContext';
 import {
-  LayoutDashboard, Users, Package, Warehouse, BarChart2,
+  LayoutDashboard, Users, Package, Warehouse,
   Calendar, MapPin, TrendingUp, Wheat, LogOut, Menu, X,
-  Globe, Shield, User, FileText, DollarSign, ShoppingBag, Database, ClipboardCheck, Landmark, Sprout
+  Globe, User, ShoppingBag, Bell, Settings, HelpCircle
 } from 'lucide-react';
 import NotificationCenter from '@/components/shared/NotificationCenter';
 import LiveMarketRatesWidget from '@/components/shared/LiveMarketRatesWidget';
@@ -16,6 +16,16 @@ import LoadingSpinner from '@/components/shared/LoadingSpinner';
 import BreadcrumbBar from '@/components/shared/BreadcrumbBar';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { BRAND_NAME } from '@/utils/brandLogo';
+import notificationService from '@/services/notificationService';
+
+const MANAGER_RESTRICTED_PREFIXES = [
+  '/manager/dashboard/billing',
+  '/manager/dashboard/reports',
+  '/manager/dashboard/event-logs',
+  '/manager/dashboard/credits',
+  '/manager/dashboard/cache',
+  '/manager/dashboard/bank-requests',
+];
 
 const LANGUAGES = [
   { code: 'en', label: 'English', flag: '🇬🇧' },
@@ -41,6 +51,7 @@ export default function ManagerDashboardLayout({
     return true;
   });
   const [showLang, setShowLang] = useState(false);
+  const [unreadCount, setUnreadCount] = useState<number>(0);
   const touchStartX = React.useRef<number | null>(null);
 
   useEffect(() => {
@@ -56,15 +67,45 @@ export default function ManagerDashboardLayout({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const isRestrictedForManager =
+    user?.role === 'manager' &&
+    MANAGER_RESTRICTED_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    );
+
   useEffect(() => {
     if (!loading) {
       if (!user) {
         router.replace('/login');
       } else if (!['manager', 'admin', 'super_admin'].includes(user.role)) {
         router.replace('/unauthorized');
+      } else if (isRestrictedForManager) {
+        router.replace('/unauthorized');
       }
     }
-  }, [user, loading, router]);
+  }, [user, loading, router, isRestrictedForManager]);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setUnreadCount(0);
+      return;
+    }
+    let cancelled = false;
+    const fetchUnread = async () => {
+      try {
+        const count = await notificationService.getUnreadCount();
+        if (!cancelled) setUnreadCount(Number.isFinite(count) ? count : 0);
+      } catch {
+        // Ignore transient errors or unmounted test mocks
+      }
+    };
+    fetchUnread();
+    window.addEventListener('notifications:updated', fetchUnread);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('notifications:updated', fetchUnread);
+    };
+  }, [user?.id, pathname]);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && window.innerWidth >= 768) {
@@ -97,29 +138,43 @@ export default function ManagerDashboardLayout({
 
   const basePath = '/manager/dashboard';
 
-  const navItems = [
-    { to: `${basePath}`, icon: <LayoutDashboard size={18} />, label: t('dashboard'), end: true, roles: ['manager', 'admin', 'super_admin'] },
-    { to: `${basePath}/farmers`, icon: <Users size={18} />, label: t('farmers'), roles: ['manager', 'admin', 'super_admin'] },
-    { to: `${basePath}/bank-requests`, icon: <Landmark size={18} />, label: t('bank_requests', 'Bank Requests'), roles: ['super_admin'] },
-    { to: `${basePath}/crops`, icon: <Sprout size={18} />, label: t('crops_cycles', 'Crops & Cycles'), roles: ['manager', 'admin', 'super_admin'] },
-    { to: `${basePath}/seeds`, icon: <Package size={18} />, label: t('seeds_inventory'), roles: ['manager', 'admin', 'super_admin'] },
-    { to: `${basePath}/seed-purchases`, icon: <ShoppingBag size={18} />, label: t('seed_purchases') || 'Seed Purchases', roles: ['manager', 'admin', 'super_admin'] },
-    { to: `${basePath}/warehouse`, icon: <Warehouse size={18} />, label: t('warehouse'), roles: ['manager', 'admin', 'super_admin'] },
-    { to: `${basePath}/booking-slots`, icon: <Calendar size={18} />, label: t('booking_slot'), roles: ['manager', 'admin', 'super_admin'] },
-    { to: `${basePath}/billing`, icon: <DollarSign size={18} />, label: t('billing_invoices', 'Billing & Invoices'), roles: ['manager', 'admin', 'super_admin'] },
-    { to: `${basePath}/visits`, icon: <MapPin size={18} />, label: t('farm_visits'), roles: ['manager', 'admin', 'super_admin'] },
-    { to: `${basePath}/reports`, icon: <BarChart2 size={18} />, label: t('reports'), roles: ['admin', 'super_admin'] },
-    { to: `${basePath}/market-rates`, icon: <TrendingUp size={18} />, label: t('market_rates'), roles: ['manager', 'admin', 'super_admin'] },
-    { to: `${basePath}/grain-sales`, icon: <Wheat size={18} />, label: t('grain_sales'), roles: ['manager', 'admin', 'super_admin'] },
-    { to: `${basePath}/procurement`, icon: <ClipboardCheck size={18} />, label: t('grain_procurement'), roles: ['manager', 'admin', 'super_admin'] },
-    { to: `${basePath}/credits`, icon: <DollarSign size={18} />, label: t('credits') || 'Credits', roles: ['admin', 'super_admin'] },
-    { to: `${basePath}/event-logs`, icon: <FileText size={18} />, label: t('event_logs'), roles: ['super_admin'] },
-    { to: `${basePath}/cache`, icon: <Database size={18} />, label: t('cache_management', 'Cache Management'), roles: ['super_admin'] },
-    { to: `${basePath}/profile`, icon: <User size={18} />, label: t('profile_settings'), roles: ['manager', 'admin', 'super_admin'] },
-    { to: `/admin/dashboard`, icon: <Shield size={18} />, label: t('super_admin_portal'), roles: ['super_admin'] },
+  const navItems: Array<{
+    type?: 'header';
+    to?: string;
+    icon?: React.ReactNode;
+    label: string;
+    end?: boolean;
+    badge?: number;
+  }> = [
+    // Overview
+    { type: 'header', label: 'Overview' },
+    { to: `${basePath}`, icon: <LayoutDashboard size={18} />, label: 'Dashboard', end: true },
+
+    // Operations
+    { type: 'header', label: 'Operations' },
+    { to: `${basePath}/seed-purchases`, icon: <ShoppingBag size={18} />, label: 'Seed Purchase' },
+    { to: `${basePath}/seeds`, icon: <Package size={18} />, label: 'Seeds Inventory' },
+    { to: `${basePath}/warehouse`, icon: <Warehouse size={18} />, label: 'Warehouse' },
+    { to: `${basePath}/booking-slots`, icon: <Calendar size={18} />, label: 'Booking Slot' },
+    { to: `${basePath}/visits`, icon: <MapPin size={18} />, label: 'Farm Visits' },
+    { to: `${basePath}/grain-sales`, icon: <Wheat size={18} />, label: 'Grain Sales' },
+    { to: `${basePath}/market-rates`, icon: <TrendingUp size={18} />, label: 'Market Rates' },
+    { to: `${basePath}/farmers`, icon: <Users size={18} />, label: 'Farmers' },
+
+    // Account
+    { type: 'header', label: 'Account' },
+    {
+      to: `${basePath}/notifications`,
+      icon: <Bell size={18} />,
+      label: 'Notifications',
+      badge: unreadCount > 0 ? unreadCount : undefined,
+    },
+    { to: `${basePath}/profile`, icon: <User size={18} />, label: 'My Account' },
+    { to: `${basePath}/settings`, icon: <Settings size={18} />, label: 'Settings' },
+    { to: `${basePath}/help`, icon: <HelpCircle size={18} />, label: 'Help & Support' },
   ];
 
-  const visibleNavItems = navItems.filter(item => user && item.roles.includes(user.role));
+  const visibleNavItems = navItems;
 
   const changeLang = (code: string) => {
     i18n.changeLanguage(code);
@@ -140,7 +195,7 @@ export default function ManagerDashboardLayout({
     );
   }
 
-  if (!user || !['manager', 'admin', 'super_admin'].includes(user.role)) {
+  if (!user || !['manager', 'admin', 'super_admin'].includes(user.role) || isRestrictedForManager) {
     return null;
   }
 
@@ -171,7 +226,7 @@ export default function ManagerDashboardLayout({
         flex flex-col fixed md:relative z-50 md:z-auto h-full flex-shrink-0 overflow-hidden transition-all duration-300
         ${sidebarOpen ? 'w-64 translate-x-0' : 'w-0 -translate-x-full md:translate-x-0'}
       `}>
-        <div className="w-64 h-full bg-gradient-to-b from-primary-800 to-primary-950 flex flex-col shadow-xl overflow-y-auto">
+        <div className="w-64 h-full bg-gradient-to-b from-primary-800 to-primary-950 flex flex-col shadow-xl">
           <div className="p-5 border-b border-white/10">
             <div className="flex items-center gap-3">
               <div className="w-14 h-14 bg-white rounded-full flex items-center justify-center flex-shrink-0 overflow-hidden shadow-sm">
@@ -194,28 +249,40 @@ export default function ManagerDashboardLayout({
               </div>
             </div>
           </div>
-          <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-            {visibleNavItems.map(item => {
-              const isActive = item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`);
+          <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
+            {visibleNavItems.map((item, idx) => {
+              if (item.type === 'header') {
+                return (
+                  <div key={idx} className="pt-4 pb-1.5 px-3 first:pt-1">
+                    <p className="text-[10px] uppercase tracking-wider text-white/65 font-bold">{item.label}</p>
+                  </div>
+                );
+              }
+              const isActive = item.end ? pathname === item.to : pathname === item.to || (item.to && pathname.startsWith(`${item.to}/`));
               return (
                 <Link
-                  key={item.to}
-                  href={item.to}
+                  key={item.to || idx}
+                  href={item.to || '#'}
                   className={`sidebar-link ${isActive ? 'active' : ''}`}
                 >
                   {item.icon}
                   <span className="flex-1">{item.label}</span>
+                  {item.badge !== undefined && (
+                    <span className="ml-auto px-2 py-0.5 text-[11px] font-bold rounded-full bg-red-500 text-white">
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  )}
                 </Link>
               );
             })}
           </nav>
-          <div className="p-3 border-t border-white/10">
+          <div className="p-3 border-t border-white/10 shrink-0">
             <button
               onClick={handleLogout}
               className="sidebar-link w-full text-red-300 hover:text-red-200 hover:bg-red-500/20"
             >
               <LogOut size={18} />
-              <span>{t('logout')}</span>
+              <span>Log out</span>
             </button>
           </div>
         </div>
@@ -294,13 +361,13 @@ export default function ManagerDashboardLayout({
       {/* Mobile Bottom Navigation */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 flex items-stretch z-40 min-h-16 shadow-[0_-4px_10px_-2px_rgba(0,0,0,0.05)] pb-[env(safe-area-inset-bottom)]">
         {visibleNavItems
-          .filter(item => ['/visits', '/grain-sales', '/booking-slots', '/seed-purchases', '/seeds'].some(p => item.to.endsWith(p)))
+          .filter(item => item.type !== 'header' && item.to && ['/visits', '/grain-sales', '/booking-slots', '/seed-purchases', '/seeds'].some(p => item.to!.endsWith(p)))
           .map(item => {
-            const isActive = pathname === item.to || pathname.startsWith(`${item.to}/`);
+            const isActive = pathname === item.to || (item.to ? pathname.startsWith(`${item.to}/`) : false);
             return (
               <Link
                 key={item.to}
-                href={item.to}
+                href={item.to!}
                 className={`flex-1 min-w-0 flex flex-col items-center justify-center h-full gap-1 transition-all ${isActive ? 'text-primary-600' : 'text-gray-400 hover:text-gray-600'}`}
               >
                 <div className={`relative flex items-center justify-center w-10 h-8 rounded-full transition-all ${isActive ? 'bg-primary-100/50 scale-110' : ''}`}>

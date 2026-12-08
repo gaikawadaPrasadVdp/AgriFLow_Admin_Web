@@ -109,6 +109,7 @@ vi.mock('@/services/storageService', () => ({
 import SuperAdminDashboardLayout from '@/app/admin/dashboard/layout';
 import ManagerDashboardLayout from '@/app/manager/dashboard/layout';
 import BankRequestsView from '@/components/admin/BankRequestsView';
+import BillingView from '@/components/admin/BillingView';
 import CacheManagementView from '@/components/admin/CacheManagementView';
 import CreditsAdminView from '@/components/admin/CreditsAdminView';
 import EventLogsView from '@/components/admin/EventLogsView';
@@ -180,6 +181,7 @@ describe('Role-Based Access Control (Admin vs Manager) & Workflows', () => {
 
     expect(screen.getByText('Region: Telangana')).toBeInTheDocument();
     expect(screen.queryByText('Bank Requests')).not.toBeInTheDocument();
+    expect(screen.queryByText('Billing & Invoices')).not.toBeInTheDocument();
     expect(screen.queryByText('Reports')).not.toBeInTheDocument();
     expect(screen.queryByText('Credits')).not.toBeInTheDocument();
     expect(screen.queryByText('Event Logs')).not.toBeInTheDocument();
@@ -198,6 +200,7 @@ describe('Role-Based Access Control (Admin vs Manager) & Workflows', () => {
     const views = [
       <ReportsView key="reports" />,
       <CreditsAdminView key="credits" />,
+      <BillingView key="billing" />,
       <BankRequestsView key="bank" />,
       <EventLogsView key="logs" />,
       <CacheManagementView key="cache" />,

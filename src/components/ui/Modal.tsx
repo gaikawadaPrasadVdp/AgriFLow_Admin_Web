@@ -28,6 +28,10 @@ export function useModalDialog(
 ) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const mouseDownOnBackdropRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  const isLoadingRef = useRef(isLoading);
+  onCloseRef.current = onClose;
+  isLoadingRef.current = isLoading;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -37,6 +41,10 @@ export function useModalDialog(
     const focusTimer = window.setTimeout(() => {
       const container = dialogRef.current;
       if (!container) return;
+      // Do not steal focus if the user has already focused an element inside the modal
+      if (document.activeElement && container.contains(document.activeElement) && document.activeElement !== container) {
+        return;
+      }
       const firstInput = container.querySelector<HTMLElement>(
         'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
       );
@@ -48,8 +56,8 @@ export function useModalDialog(
     }, 10);
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isLoading) {
-        onClose();
+      if (e.key === 'Escape' && !isLoadingRef.current) {
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -59,7 +67,7 @@ export function useModalDialog(
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, isLoading, onClose]);
+  }, [isOpen]);
 
   const handleOverlayMouseDown = useCallback((e: React.MouseEvent<HTMLElement>) => {
     mouseDownOnBackdropRef.current = e.target === e.currentTarget;

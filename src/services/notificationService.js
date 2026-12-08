@@ -7,6 +7,12 @@ export const notificationService = {
     return Array.isArray(res) ? res : res?.data || [];
   },
 
+  async getUnreadCount() {
+    const res = await apiClient.get(API_ENDPOINTS.NOTIFICATIONS.UNREAD_COUNT);
+    const count = res?.unread_count ?? res?.data?.unread_count;
+    return typeof count === 'number' ? count : Number(count || 0);
+  },
+
   async markSingleRead(userIdOrNotificationId, notificationId) {
     const id = notificationId || userIdOrNotificationId;
     return await apiClient.patch(API_ENDPOINTS.NOTIFICATIONS.MARK_READ(id));

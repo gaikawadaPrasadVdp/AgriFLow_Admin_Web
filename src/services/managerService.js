@@ -388,14 +388,6 @@ export const managerService = {
     });
   },
 
-  async rescheduleBooking(bookingId, { booking_date, warehouse_slot_id, notes }) {
-    return await apiClient.patch(`/bookings/${bookingId}/reschedule`, {
-      booking_date,
-      warehouse_slot_id: warehouse_slot_id || null,
-      notes: notes || null,
-    });
-  },
-
   async inspectCrop(slotId, goodQty, badQty, rejectionReason, notes, inspectorId, inspectorName) {
     return await apiClient.post(API_ENDPOINTS.BOOKINGS.INSPECT(slotId), {
       good_quantity_kg: parseFloat(goodQty) || 0,

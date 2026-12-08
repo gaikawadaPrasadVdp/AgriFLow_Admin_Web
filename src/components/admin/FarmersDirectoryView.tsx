@@ -6,7 +6,7 @@ import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-quer
 import adminService from '@/services/adminService';
 import managerService from '@/services/managerService';
 import { useAuth } from '@/context/AuthContext';
-import { Search, Eye, Check, X, UserPlus, Trash2, Edit2, FileText, Upload, ExternalLink } from 'lucide-react';
+import { Search, Eye, EyeOff, Check, X, UserPlus, Trash2, Edit2, FileText, Upload, ExternalLink } from 'lucide-react';
 import toast from 'react-hot-toast';
 import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
@@ -17,6 +17,7 @@ export default function FarmersDirectoryView() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'super_admin';
+  const canCreateFarmer = user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'manager';
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -25,6 +26,7 @@ export default function FarmersDirectoryView() {
   const [detail, setDetail] = useState<any>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
   const [editTarget, setEditTarget] = useState<any>(null);
   const [editForm, setEditForm] = useState({
     name: '', phone: '', email: '', address: '', acres_of_land: '',
@@ -253,35 +255,44 @@ export default function FarmersDirectoryView() {
 
   const handleRegisterFarmer = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+    if (regSaving) return;
+
+    const cleanPhone = sanitizeMobileInput(registerForm.phone);
     const nameErr = validateField('name', registerForm.name);
-    const phoneErr = validateField('phone', registerForm.phone);
-    const emailErr = validateField('email', registerForm.email);
+    const phoneErr = validateField('phone', cleanPhone);
+    const emailErr = validateField('email', registerForm.email.trim());
     const passErr = validateField('password', registerForm.password);
-    const addrErr = validateField('address', registerForm.address);
-    const acresErr = validateField('acres_of_land', registerForm.acres_of_land);
-    const cropAddrErr = validateField('crop_address', registerForm.crop_address);
+    const addrErr = registerForm.address.trim() ? validateField('address', registerForm.address) : null;
+    const acresErr = registerForm.acres_of_land !== '' ? validateField('acres_of_land', registerForm.acres_of_land) : null;
+    const cropAddrErr = registerForm.crop_address.trim() ? validateField('crop_address', registerForm.crop_address) : null;
 
     if (nameErr || phoneErr || emailErr || passErr || addrErr || acresErr || cropAddrErr) {
       return;
     }
-    
+
     setRegSaving(true);
     try {
-      const payload: any = { ...registerForm };
-      if (!payload.address) delete payload.address;
-      if (!payload.crop_address) delete payload.crop_address;
-      
-      const parsedAcres = parseFloat(payload.acres_of_land);
-      payload.acres_of_land = parsedAcres;
+      const payload: any = {
+        name: registerForm.name.trim(),
+        phone: cleanPhone,
+        password: registerForm.password,
+      };
+      if (registerForm.email.trim()) payload.email = registerForm.email.trim();
+      if (registerForm.address.trim()) payload.address = registerForm.address.trim();
+      if (registerForm.crop_address.trim()) payload.crop_address = registerForm.crop_address.trim();
+      if (registerForm.acres_of_land !== '') {
+        payload.acres_of_land = parseFloat(registerForm.acres_of_land);
+      }
 
       await adminService.createFarmer(payload);
-      toast.success('Farmer registered successfully!');
+      toast.success('Farmer created successfully!');
       queryClient.invalidateQueries({ queryKey: ['admin-farmers'] });
+      queryClient.invalidateQueries({ queryKey: ['superadmin-all-farmers'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
       setShowRegisterModal(false);
       setRegisterForm({ name: '', phone: '', email: '', password: '', address: '', acres_of_land: '', crop_address: '' });
     } catch (err: any) {
-      toast.error(err.message || 'Registration failed');
+      toast.error(err.message || 'Failed to create farmer');
     } finally { setRegSaving(false); }
   };
 
@@ -295,11 +306,15 @@ export default function FarmersDirectoryView() {
 
   return (
     <div className="animate-fade-in">
-      <div className="page-header flex justify-between items-center">
+      <div className="page-header flex flex-wrap justify-between items-center gap-3">
         <div><h1 className="page-title">{t('farmers')}</h1><p className="page-subtitle">{t("manage_farmers_desc")}</p></div>
-        {isSuperAdmin && (
-          <button onClick={() => { setRegisterForm({ name: '', phone: '', email: '', password: '', address: '', acres_of_land: '', crop_address: '' }); setFieldErrors({}); setShowRegisterModal(true); }} className="btn-primary flex items-center gap-2">
-            <UserPlus size={16} /> Register Farmer
+        {canCreateFarmer && (
+          <button
+            type="button"
+            onClick={() => { setRegisterForm({ name: '', phone: '', email: '', password: '', address: '', acres_of_land: '', crop_address: '' }); setFieldErrors({}); setShowRegisterModal(true); }}
+            className="btn-primary flex items-center gap-2 shrink-0"
+          >
+            <UserPlus size={16} /> Create Farmer
           </button>
         )}
       </div>
@@ -540,7 +555,7 @@ export default function FarmersDirectoryView() {
                             <p className="text-[11px] text-gray-400 mb-3">No KYC documents uploaded yet.</p>
                           )}
 
-                          {isSuperAdmin && (
+                          {canCreateFarmer && (
                             <form onSubmit={handleUploadDoc} noValidate className="bg-gray-50 p-2.5 rounded-xl space-y-2">
                               <div className="flex gap-2">
                                 <select
@@ -614,7 +629,7 @@ export default function FarmersDirectoryView() {
         <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...regOverlayProps}>
           <div {...regContentProps} className="modal-content max-w-lg w-full mx-3 max-h-[90vh] overflow-y-auto focus:outline-none">
             <div className="modal-header">
-              <h3 className="modal-title">Register New Farmer</h3>
+              <h3 className="modal-title">Create New Farmer</h3>
               <button type="button" onClick={() => setShowRegisterModal(false)} aria-label="Close register farmer modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form onSubmit={handleRegisterFarmer} noValidate autoComplete="off">
@@ -652,7 +667,26 @@ export default function FarmersDirectoryView() {
                 </div>
                 <div>
                   <label className="label">Password *</label>
-                  <input type="password" value={registerForm.password} onChange={e => updateForm('password', e.target.value)} onBlur={() => validateField('password', registerForm.password)} className={`input-field ${fieldErrors.password ? 'border-red-400 ring-1 ring-red-200' : ''}`} placeholder="Min. 8 characters" autoComplete="new-password" required />
+                  <div className="relative">
+                    <input
+                      type={showCreatePassword ? 'text' : 'password'}
+                      value={registerForm.password}
+                      onChange={e => updateForm('password', e.target.value)}
+                      onBlur={() => validateField('password', registerForm.password)}
+                      className={`input-field pr-10 ${fieldErrors.password ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                      placeholder="Min. 8 characters"
+                      autoComplete="new-password"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCreatePassword(p => !p)}
+                      aria-label={showCreatePassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-1"
+                    >
+                      {showCreatePassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
                   <FieldError error={fieldErrors.password} />
                 </div>
                 <div>

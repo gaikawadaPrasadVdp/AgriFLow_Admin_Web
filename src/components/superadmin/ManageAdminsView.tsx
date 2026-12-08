@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
 import { useAuth } from '@/context/AuthContext';
-import { Shield, Plus, X, CheckCircle, Search, Edit2, Ban, Play } from 'lucide-react';
+import { Shield, Plus, X, CheckCircle, Search, Edit2, Ban, Play, Eye, EyeOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
@@ -18,6 +18,7 @@ export default function ManageAdminsView() {
   const queryClient = useQueryClient();
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [search, setSearch] = useState('');
   const [statusTarget, setStatusTarget] = useState<any>(null);
   const [togglingStatus, setTogglingStatus] = useState(false);
@@ -316,7 +317,26 @@ export default function ManageAdminsView() {
               </div>
               <div>
                 <label className="label">{form.id ? t('reset_password') : t('password') + ' *'}</label>
-                <input type="password" value={form.password} onChange={e => updateForm('password', e.target.value)} onBlur={() => validateField('password', form.password)} className={`input-field ${fieldErrors.password ? 'border-red-400 ring-1 ring-red-200' : ''}`} placeholder={form.id ? "Leave blank to keep current" : "Required"} autoComplete="new-password" required={!form.id} />
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={form.password}
+                    onChange={e => updateForm('password', e.target.value)}
+                    onBlur={() => validateField('password', form.password)}
+                    className={`input-field pr-10 ${fieldErrors.password ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    placeholder={form.id ? "Leave blank to keep current" : "Required"}
+                    autoComplete="new-password"
+                    required={!form.id}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(p => !p)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-1"
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
                 <FieldError error={fieldErrors.password} />
               </div>
               {form.id && (

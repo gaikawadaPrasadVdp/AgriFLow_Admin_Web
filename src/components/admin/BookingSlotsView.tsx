@@ -1,11 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
 import { useAuth } from '@/context/AuthContext';
-import { Search, X, Eye, Check, Truck, ClipboardCheck, CheckCircle, CalendarClock } from 'lucide-react';
+import { Search, X, Eye, Check, Truck, ClipboardCheck, CheckCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { kgToQuintals, quintalsToKg } from '@/utils/units';
 import { ListSkeleton, Modal, PaginationBar, SortableTh, TableSkeleton, WorkflowStepper, useModalDialog } from '@/components/ui';
@@ -39,13 +39,9 @@ export default function BookingSlotsView() {
 
   const [search, setSearch]               = useState('');
   const [filter, setFilter]               = useState('all');
-  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'booking_date', 'asc');
   const [selectedSlot, setSelectedSlot]   = useState<any>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const [rescheduleTarget, setRescheduleTarget] = useState<any>(null);
-  const [rescheduleDate, setRescheduleDate] = useState('');
-  const [rescheduleNotes, setRescheduleNotes] = useState('');
-  const [rescheduleSaving, setRescheduleSaving] = useState(false);
   const [inspectTarget, setInspectTarget] = useState<any>(null);
   const [inspectForm, setInspectForm] = useState({
     good_qty: '',
@@ -64,7 +60,7 @@ export default function BookingSlotsView() {
   const openInspectModal = (slot: any) => {
     setInspectTarget(slot);
     setInspectForm({
-      good_qty: String(kgToQuintals(slot.quantity_kg || 0, 2)),
+      good_qty: String(kgToQuintals(slot.quantity_kg || 0, 4)),
       bad_qty: '0',
       grade: slot.grain_sale?.grade || 'A',
       rejection_reason: '',
@@ -80,7 +76,7 @@ export default function BookingSlotsView() {
     const badKg = quintalsToKg(parseFloat(inspectForm.bad_qty) || 0);
     if (goodKg < 0 || badKg < 0) return toast.error(t('quantities_cannot_be_negative', 'Quantities cannot be negative'));
     if (Math.abs(goodKg + badKg - bookedKg) > 0.01) {
-      return toast.error(`Good + Bad must equal booked ${kgToQuintals(bookedKg, 2)} Qtl (${bookedKg} kg)`);
+      return toast.error(`Good + Bad must equal booked ${kgToQuintals(bookedKg, 4)} Qtl (${bookedKg} kg)`);
     }
     if (badKg > 0 && !inspectForm.rejection_reason.trim()) {
       return toast.error(t('select_rejection_reason', 'Please provide a rejection reason for rejected produce'));
@@ -123,6 +119,7 @@ export default function BookingSlotsView() {
       queryClient.invalidateQueries({ queryKey: ['admin-booking-slots'] });
       queryClient.invalidateQueries({ queryKey: ['admin-grain-sales'] });
       queryClient.invalidateQueries({ queryKey: ['admin-warehouses'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-warehouse-inventory'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
     } catch (err: any) {
       toast.error(err.message || t('inspection_failed', 'Inspection failed'));
@@ -136,7 +133,27 @@ export default function BookingSlotsView() {
     queryFn: () => managerService.getBookingSlotsPaginated({ page, page_size: pageSize, status: filter, search, sort, order }),
     placeholderData: keepPreviousData,
   });
-  const filtered = slotsResult?.items || [];
+  const rawItems = slotsResult?.items || [];
+  // Show date-wise list with present date (today) first, then upcoming dates, then past dates
+  const filtered = useMemo(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    return [...rawItems].sort((a: any, b: any) => {
+      const da = String(a.booking_date || '').slice(0, 10);
+      const db = String(b.booking_date || '').slice(0, 10);
+      const rank = (d: string) => {
+        if (!d) return 3;
+        if (d === todayStr) return 0;
+        if (d > todayStr) return 1;
+        return 2;
+      };
+      const ra = rank(da);
+      const rb = rank(db);
+      if (ra !== rb) return ra - rb;
+      if (ra === 1) return da.localeCompare(db);
+      if (ra === 2) return db.localeCompare(da);
+      return 0;
+    });
+  }, [rawItems]);
   const pagination = slotsResult?.pagination || { page, page_size: pageSize, total: filtered.length, total_pages: 1 };
 
   const handleAction = async (id: string, status: string) => {
@@ -152,26 +169,6 @@ export default function BookingSlotsView() {
     }
   };
 
-  const handleRescheduleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!rescheduleTarget || !rescheduleDate) return;
-    setRescheduleSaving(true);
-    try {
-      await managerService.rescheduleBooking(rescheduleTarget.id, {
-        booking_date: rescheduleDate,
-        warehouse_slot_id: rescheduleTarget.warehouse_slot_id || null,
-        notes: rescheduleNotes.trim() || null,
-      });
-      toast.success(`Booking rescheduled to ${rescheduleDate}`);
-      setRescheduleTarget(null);
-      queryClient.invalidateQueries({ queryKey: ['admin-booking-slots'] });
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error?.message || err.message || 'Failed to reschedule booking');
-    } finally {
-      setRescheduleSaving(false);
-    }
-  };
-
   const filterTabs = ['all', 'pending', 'confirmed', 'delivered', 'inspected', 'completed', 'cancelled'];
 
   return (
@@ -179,8 +176,8 @@ export default function BookingSlotsView() {
       {/* Header */}
       <div className="page-header">
         <div>
-          <h1 className="page-title">{t('booking_slot', 'Booking Slots')}</h1>
-          <p className="page-subtitle">Approve or reject farmer delivery slot requests</p>
+          <h1 className="page-title">{t('booking_slot', 'Booking Slot')}</h1>
+          <p className="page-subtitle">Approve or reject farmer delivery slot requests (today&apos;s bookings shown first)</p>
         </div>
       </div>
 
@@ -292,20 +289,6 @@ export default function BookingSlotsView() {
                             className="p-1.5 rounded-lg bg-gray-100 text-gray-500 hover:text-primary-600 hover:bg-primary-50" title={t('view_details')}>
                             <Eye size={14} />
                           </button>
-
-                          {(s.status === 'pending' || s.status === 'confirmed') && (
-                            <button
-                              onClick={() => {
-                                setRescheduleTarget(s);
-                                setRescheduleDate(s.booking_date || '');
-                                setRescheduleNotes('');
-                              }}
-                              className="p-1.5 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100"
-                              title="Reschedule Booking"
-                            >
-                              <CalendarClock size={14} />
-                            </button>
-                          )}
 
                           {s.status === 'pending' && (<>
                             <button onClick={() => handleAction(s.id, 'confirmed')} disabled={actionLoading === s.id + 'confirmed'}
@@ -425,45 +408,6 @@ export default function BookingSlotsView() {
           </div>
         )}
       </Modal>
-
-      {rescheduleTarget && (
-        <Modal isOpen={!!rescheduleTarget} onClose={() => !rescheduleSaving && setRescheduleTarget(null)} title="Reschedule Harvest / Delivery Slot" maxWidth="md">
-          <form onSubmit={handleRescheduleSubmit} className="space-y-4">
-            <div className="text-xs text-gray-600 bg-gray-50 p-3 rounded-xl border border-gray-200">
-              <p><strong>Farmer:</strong> {rescheduleTarget.farmer_name} ({rescheduleTarget.grain_type})</p>
-              <p><strong>Current Date:</strong> {rescheduleTarget.booking_date} · {kgToQuintals(rescheduleTarget.quantity_kg, 1)} Qtl</p>
-            </div>
-            <div>
-              <label className="label">New Collection Date *</label>
-              <input
-                type="date"
-                min={new Date().toISOString().split('T')[0]}
-                value={rescheduleDate}
-                onChange={(e) => setRescheduleDate(e.target.value)}
-                className="input-field"
-                required
-              />
-            </div>
-            <div>
-              <label className="label">Reason / Notes (Optional)</label>
-              <textarea
-                rows={2}
-                value={rescheduleNotes}
-                onChange={(e) => setRescheduleNotes(e.target.value)}
-                className="input-field resize-none"
-                placeholder="e.g. Rescheduled due to warehouse intake window..."
-              />
-            </div>
-            <div className="modal-footer px-0 pb-0">
-              <button type="button" onClick={() => setRescheduleTarget(null)} className="btn-ghost">{t('cancel')}</button>
-              <button type="submit" disabled={rescheduleSaving} className="btn-primary flex items-center gap-2">
-                {rescheduleSaving ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <CalendarClock size={16} />}
-                {rescheduleSaving ? 'Saving...' : 'Confirm Reschedule'}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
 
       {inspectTarget && (
         <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...inspectOverlayProps}>

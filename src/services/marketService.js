@@ -31,6 +31,10 @@ export const marketService = {
 
   async updateRate(rateId, rateData, adminId) {
     return await this.setRate(rateData, adminId);
+  },
+
+  async deleteCropRates(cropType) {
+    return await apiClient.delete(API_ENDPOINTS.MARKET_RATES.BY_CROP(cropType));
   }
 };
 

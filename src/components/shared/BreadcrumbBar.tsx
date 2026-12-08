@@ -27,6 +27,9 @@ const SEGMENT_LABELS: Record<string, string> = {
   procurement: 'Grain Procurement',
   'event-logs': 'Event Logs',
   profile: 'Profile & Security',
+  settings: 'Settings',
+  notifications: 'Notifications',
+  help: 'Help & Support',
 };
 
 export interface BreadcrumbBarProps {

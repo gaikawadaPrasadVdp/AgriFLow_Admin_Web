@@ -44,17 +44,19 @@ let refreshInFlight: Promise<boolean> | null = null;
 
 async function refreshAccessToken(): Promise<boolean> {
   if (typeof window === 'undefined') return false;
+  const csrf = getCsrfToken();
+  if (!csrf) {
+    clearLegacyAuthStorage();
+    return false;
+  }
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
       try {
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
           Accept: 'application/json',
+          'X-CSRF-Token': csrf,
         };
-        const csrf = getCsrfToken();
-        if (csrf) {
-          headers['X-CSRF-Token'] = csrf;
-        }
         const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
           method: 'POST',
           credentials: 'include',
@@ -62,6 +64,7 @@ async function refreshAccessToken(): Promise<boolean> {
         });
         if (!res.ok) {
           clearLegacyAuthStorage();
+          window.dispatchEvent(new CustomEvent('agriflow:session-expired'));
           return false;
         }
         return true;

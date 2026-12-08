@@ -4,11 +4,126 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import ledgerService from '@/services/ledgerService';
+import adminService from '@/services/adminService';
 import { useAuth } from '@/context/AuthContext';
-import { Search, IndianRupee, CheckCircle, Shield } from 'lucide-react';
+import { Search, IndianRupee, CheckCircle, Shield, Plus, X, Eye, Download, Printer, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog } from '@/components/ui';
+import FieldError from '@/components/shared/FieldError';
+import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
+
+function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatCategory(refType?: string): string {
+  if (!refType) return 'Other';
+  return refType.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function getInvoiceNumber(tx: any): string {
+  return tx?.invoice_number || `INV-${String(tx?.id || '').slice(0, 8).toUpperCase()}`;
+}
+
+function buildInvoiceHtml(tx: any): string {
+  const totalRowColor = tx?.direction === 'credit' ? '#15803d' : '#b91c1c';
+  const customerName = tx?.farmer_name || tx?.description?.split(' - ')?.[1] || 'Farmer';
+  const invoiceNumber = getInvoiceNumber(tx);
+  const dateTimeStr = tx?.created_at
+    ? new Date(tx.created_at).toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '-';
+
+  return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Invoice - ${escapeHtml(invoiceNumber)}</title>
+    <style>
+      body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; padding: 40px; color: #333; max-width: 800px; margin: auto; background: #fff; }
+      .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #16a34a; padding-bottom: 20px; margin-bottom: 30px; }
+      .logo { font-size: 24px; font-weight: bold; color: #16a34a; display: flex; align-items: center; gap: 12px; }
+      .logo img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; object-position: center; }
+      .invoice-title { font-size: 26px; font-weight: bold; color: #1f2937; text-align: right; }
+      .status-pill { display: inline-block; margin-top: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; background: ${tx?.status === 'completed' ? '#dcfce7' : '#fef9c3'}; color: ${tx?.status === 'completed' ? '#166534' : '#854d0e'}; }
+      .details-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 30px; }
+      .detail-box { background: #f8fafc; padding: 15px; border-radius: 8px; border: 1px solid #f1f5f9; }
+      .label { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+      .value { font-size: 14px; font-weight: 600; color: #0f172a; }
+      table { width: 100%; border-collapse: collapse; margin-bottom: 24px; }
+      th { text-align: left; padding: 12px; background: #f1f5f9; color: #475569; font-size: 11px; text-transform: uppercase; }
+      td { padding: 12px; border-bottom: 1px solid #e2e8f0; font-size: 14px; }
+      .total-row { text-align: right; font-size: 18px; font-weight: bold; color: ${totalRowColor}; padding-top: 16px; }
+      .footer { text-align: center; color: #64748b; font-size: 12px; margin-top: 44px; border-top: 1px solid #e2e8f0; padding-top: 20px; }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div class="logo"><img src="${BRAND_LOGO_DATA_URI}" alt="${escapeHtml(BRAND_NAME)}" />${escapeHtml(BRAND_NAME)}</div>
+      <div>
+        <div class="invoice-title">BILL / RECEIPT</div>
+        <div style="text-align:right;"><span class="status-pill">${escapeHtml(tx?.status || 'pending')}</span></div>
+      </div>
+    </div>
+
+    <div class="details-grid">
+      <div class="detail-box">
+        <div class="label">Invoice Number</div>
+        <div class="value">${escapeHtml(invoiceNumber)}</div>
+        <div class="label" style="margin-top: 10px;">Date &amp; Time</div>
+        <div class="value">${escapeHtml(dateTimeStr)}</div>
+        <div class="label" style="margin-top: 10px;">Category</div>
+        <div class="value">${escapeHtml(formatCategory(tx?.reference_type))}</div>
+      </div>
+      <div class="detail-box">
+        <div class="label">Farmer / Account</div>
+        <div class="value">${escapeHtml(customerName)}</div>
+        <div class="label" style="margin-top: 10px;">Phone</div>
+        <div class="value">${escapeHtml(tx?.phone || 'N/A')}</div>
+        <div class="label" style="margin-top: 10px;">Direction</div>
+        <div class="value">${tx?.direction === 'credit' ? 'Credit' : 'Debit'}</div>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Description</th>
+          <th>Payment Type</th>
+          <th style="text-align: right;">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>${escapeHtml(tx?.description || formatCategory(tx?.reference_type))}</strong></td>
+          <td>${tx?.direction === 'credit' ? 'Credit' : 'Debit'}</td>
+          <td style="text-align: right; font-weight: 600;">₹${parseFloat(tx?.amount || 0).toLocaleString('en-IN')}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="total-row">
+      Total Payment: ₹${parseFloat(tx?.amount || 0).toLocaleString('en-IN')}
+    </div>
+
+    <div class="footer">
+      Thank you for choosing ${escapeHtml(BRAND_NAME)}!<br>
+      <small>This is a system-generated electronic invoice receipt.</small>
+    </div>
+  </body>
+</html>`;
+}
 
 export default function CreditsAdminView() {
   const { t } = useTranslation();
@@ -19,7 +134,92 @@ export default function CreditsAdminView() {
   const [filter, setFilter] = useState('all');
   const [payingId, setPayingId] = useState<string | null>(null);
   const [confirmPayTx, setConfirmPayTx] = useState<any>(null);
+  const [receiptTx, setReceiptTx] = useState<any>(null);
+  const [previewInvoiceTx, setPreviewInvoiceTx] = useState<any>(null);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createSaving, setCreateSaving] = useState(false);
+  const [creditForm, setCreditForm] = useState({
+    farmer_id: '',
+    amount: '',
+    direction: 'credit',
+    reference_type: 'other',
+    status: 'pending',
+    description: '',
+  });
+  const [creditErrors, setCreditErrors] = useState<Record<string, string | null>>({});
+  const { overlayProps: createOverlayProps, contentProps: createContentProps } = useModalDialog(
+    showCreateModal,
+    () => !createSaving && setShowCreateModal(false),
+    createSaving
+  );
+  const { overlayProps: receiptOverlayProps, contentProps: receiptContentProps } = useModalDialog(
+    !!receiptTx,
+    () => setReceiptTx(null)
+  );
+  const { overlayProps: previewOverlayProps, contentProps: previewContentProps } = useModalDialog(
+    !!previewInvoiceTx,
+    () => setPreviewInvoiceTx(null)
+  );
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
+
+  const { data: farmers = [] } = useQuery<any[]>({
+    queryKey: ['admin-farmers-select'],
+    queryFn: async () => {
+      const res: any = await adminService.getFarmers();
+      return Array.isArray(res) ? res : (res?.farmers || []);
+    },
+    enabled: isSuperAdmin,
+  });
+
+  const validateCreditForm = (form = creditForm) => {
+    const errors: Record<string, string | null> = {};
+    if (!form.farmer_id) errors.farmer_id = 'Please select a farmer';
+    const amt = parseFloat(form.amount);
+    if (!form.amount || isNaN(amt) || amt <= 0) {
+      errors.amount = 'Amount must be greater than 0';
+    }
+    if (form.description && form.description.trim().length > 1000) {
+      errors.description = 'Description must be 1000 characters or fewer';
+    }
+    setCreditErrors(errors);
+    return Object.values(errors).every((v) => !v);
+  };
+
+  const handleCreateCredit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (createSaving) return;
+    if (!validateCreditForm()) return;
+
+    setCreateSaving(true);
+    try {
+      await ledgerService.createTransaction({
+        farmer_id: creditForm.farmer_id,
+        amount: parseFloat(creditForm.amount),
+        direction: creditForm.direction,
+        reference_type: creditForm.reference_type,
+        status: creditForm.status,
+        description: creditForm.description.trim() || undefined,
+      });
+      toast.success('Credit entry created successfully!');
+      setShowCreateModal(false);
+      setCreditForm({
+        farmer_id: '',
+        amount: '',
+        direction: 'credit',
+        reference_type: 'other',
+        status: 'pending',
+        description: '',
+      });
+      setCreditErrors({});
+      queryClient.invalidateQueries({ queryKey: ['admin-transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-billing-tx'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to create credit entry');
+    } finally {
+      setCreateSaving(false);
+    }
+  };
 
   const { data: txResult, isLoading, isFetching, isError, refetch } = useQuery<any>({
     queryKey: ['admin-transactions', page, pageSize, filter, search, sort, order],
@@ -47,6 +247,36 @@ export default function CreditsAdminView() {
     }
   };
 
+  const handleDownloadReceipt = (tx: any) => {
+    const html = buildInvoiceHtml(tx);
+    const invoiceNumber = getInvoiceNumber(tx);
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${invoiceNumber}.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    toast.success(`Downloaded ${invoiceNumber}`);
+  };
+
+  const handlePrintReceipt = (tx: any) => {
+    const html = buildInvoiceHtml(tx);
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      toast.error('Please allow popups to print the invoice');
+      return;
+    }
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => {
+      printWindow.print();
+    }, 250);
+  };
+
   const filtered = transactions;
 
   if (user && !isSuperAdmin) {
@@ -70,13 +300,35 @@ export default function CreditsAdminView() {
 
   return (
     <div className="animate-fade-in">
-      <div className="page-header flex justify-between items-center">
+      <div className="page-header flex flex-wrap justify-between items-center gap-3">
         <div>
           <h1 className="page-title">{t('credits') || 'Credits & Transactions'}</h1>
-          <p className="page-subtitle">View all financial transactions recorded via Seed Purchases &amp; Grain Sale payouts.</p>
+          <p className="page-subtitle">View and record financial transactions across Seed Purchases, Grain Sales, and manual credits.</p>
         </div>
-        <div className="w-12 h-12 bg-green-100 rounded-2xl flex items-center justify-center">
-          <IndianRupee size={24} className="text-green-600" />
+        <div className="flex items-center gap-3 shrink-0">
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setCreditForm({
+                  farmer_id: farmers[0]?.id || '',
+                  amount: '',
+                  direction: 'credit',
+                  reference_type: 'other',
+                  status: 'pending',
+                  description: '',
+                });
+                setCreditErrors({});
+                setShowCreateModal(true);
+              }}
+              className="btn-primary flex items-center gap-2"
+            >
+              <Plus size={16} /> Create Credit
+            </button>
+          )}
+          <div className="w-11 h-11 bg-green-100 rounded-2xl flex items-center justify-center">
+            <IndianRupee size={22} className="text-green-600" />
+          </div>
         </div>
       </div>
 
@@ -112,14 +364,18 @@ export default function CreditsAdminView() {
             <p className="text-center py-10 text-gray-400 text-sm">No transactions found.</p>
           ) : (
             filtered.map((tx: any) => (
-              <div key={tx.id} className="p-4 flex flex-col gap-2">
+              <div
+                key={tx.id}
+                onClick={() => setReceiptTx(tx)}
+                className="p-4 flex flex-col gap-2 cursor-pointer hover:bg-gray-50 transition-colors"
+              >
                 <div className="flex justify-between items-start">
                   <div>
                     <div className="font-semibold text-gray-800">{tx.farmer_name}</div>
                     <div className="text-xs text-gray-500">{tx.phone}</div>
                   </div>
                   <div className={`font-bold ${tx.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
-                    {tx.direction === 'credit' ? '+' : '-'}₹{(Number(tx.amount) || 0).toLocaleString('en-IN')}
+                    ₹{(Number(tx.amount) || 0).toLocaleString('en-IN')}
                   </div>
                 </div>
                 <div className="text-sm text-gray-700">
@@ -134,7 +390,7 @@ export default function CreditsAdminView() {
                       {tx.status}
                     </span>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
                     <span className="text-xs text-gray-400">{new Date(tx.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
                     {tx.status === 'pending' && (
                       <button
@@ -190,14 +446,18 @@ export default function CreditsAdminView() {
                 </tr>
               ) : (
                 filtered.map((tx: any) => (
-                  <tr key={tx.id}>
+                  <tr
+                    key={tx.id}
+                    onClick={() => setReceiptTx(tx)}
+                    className="cursor-pointer hover:bg-gray-50 transition-colors"
+                  >
                     <td className="text-sm">{new Date(tx.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
                     <td>
                       <div className="font-semibold text-gray-800">{tx.farmer_name}</div>
                       <div className="text-xs text-gray-500">{tx.phone}</div>
                     </td>
                     <td className={`font-bold ${tx.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
-                      {tx.direction === 'credit' ? '+' : '-'}₹{(Number(tx.amount) || 0).toLocaleString('en-IN')}
+                      ₹{(Number(tx.amount) || 0).toLocaleString('en-IN')}
                     </td>
                     <td>
                       <span className={`px-2 py-1 text-xs font-semibold rounded ${tx.direction === 'credit' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
@@ -212,7 +472,7 @@ export default function CreditsAdminView() {
                     <td className="text-sm max-w-xs truncate text-gray-700" title={tx.description}>
                       {tx.description || '-'}
                     </td>
-                    <td>
+                    <td onClick={(e) => e.stopPropagation()}>
                       {tx.status === 'pending' && (
                         <button
                           type="button"
@@ -260,6 +520,341 @@ export default function CreditsAdminView() {
         onConfirm={handleMarkPaid}
         onCancel={() => setConfirmPayTx(null)}
       />
+
+      {showCreateModal && (
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...createOverlayProps}>
+          <div {...createContentProps} className="modal-content max-w-md w-full mx-3 max-h-[90vh] overflow-y-auto focus:outline-none">
+            <div className="modal-header">
+              <h3 className="modal-title flex items-center gap-2">
+                <IndianRupee size={18} className="text-primary-600" />
+                Create Credit Entry
+              </h3>
+              <button type="button" onClick={() => !createSaving && setShowCreateModal(false)} aria-label="Close create credit modal" className="btn-icon">
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateCredit} noValidate>
+              <div className="modal-body space-y-4">
+                <div>
+                  <label className="label">Farmer *</label>
+                  <select
+                    value={creditForm.farmer_id}
+                    onChange={(e) => {
+                      const next = { ...creditForm, farmer_id: e.target.value };
+                      setCreditForm(next);
+                      if (creditErrors.farmer_id) validateCreditForm(next);
+                    }}
+                    className={`input-field ${creditErrors.farmer_id ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    required
+                  >
+                    <option value="">Select farmer...</option>
+                    {farmers.map((f: any) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name} ({f.phone})
+                      </option>
+                    ))}
+                  </select>
+                  <FieldError error={creditErrors.farmer_id} />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="label">Direction *</label>
+                    <select
+                      value={creditForm.direction}
+                      onChange={(e) => setCreditForm({ ...creditForm, direction: e.target.value })}
+                      className="input-field"
+                    >
+                      <option value="credit">Credit</option>
+                      <option value="debit">Debit</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label">Amount (₹) *</label>
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      value={creditForm.amount}
+                      onChange={(e) => {
+                        const next = { ...creditForm, amount: e.target.value };
+                        setCreditForm(next);
+                        if (creditErrors.amount) validateCreditForm(next);
+                      }}
+                      className={`input-field ${creditErrors.amount ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                      placeholder="e.g. 2500"
+                      required
+                    />
+                    <FieldError error={creditErrors.amount} />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="label">Category</label>
+                    <select
+                      value={creditForm.reference_type}
+                      onChange={(e) => setCreditForm({ ...creditForm, reference_type: e.target.value })}
+                      className="input-field"
+                    >
+                      <option value="other">Manual Credit / Other</option>
+                      <option value="billing">Billing</option>
+                      <option value="grain_sale">Grain Sale</option>
+                      <option value="seed_purchase">Seed Purchase</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label">Status</label>
+                    <select
+                      value={creditForm.status}
+                      onChange={(e) => setCreditForm({ ...creditForm, status: e.target.value })}
+                      className="input-field"
+                    >
+                      <option value="pending">Pending</option>
+                      <option value="completed">Completed</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="label">Description / Reason</label>
+                  <textarea
+                    rows={2}
+                    value={creditForm.description}
+                    onChange={(e) => {
+                      const next = { ...creditForm, description: e.target.value };
+                      setCreditForm(next);
+                      if (creditErrors.description) validateCreditForm(next);
+                    }}
+                    className={`input-field resize-none ${creditErrors.description ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    placeholder="e.g. Advance credit or adjustment note"
+                  />
+                  <FieldError error={creditErrors.description} />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" onClick={() => !createSaving && setShowCreateModal(false)} disabled={createSaving} className="btn-ghost">
+                  Cancel
+                </button>
+                <button type="submit" disabled={createSaving} className="btn-primary">
+                  {createSaving ? 'Creating...' : 'Create Credit'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {receiptTx && (
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...receiptOverlayProps}>
+          <div {...receiptContentProps} className="modal-content max-w-lg w-full mx-3 max-h-[90vh] overflow-y-auto focus:outline-none">
+            <div className="modal-header">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-primary-100 flex items-center justify-center">
+                  <FileText size={20} className="text-primary-600" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-gray-900">Invoice Receipt</h3>
+                  <p className="text-xs text-gray-500">{getInvoiceNumber(receiptTx)}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReceiptTx(null)}
+                aria-label="Close invoice receipt modal"
+                className="btn-icon"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body space-y-4">
+              <div className="rounded-xl bg-gray-50 border border-gray-200/80 p-4 space-y-2.5 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-gray-500">Payment</span>
+                  <div className="flex items-center gap-2">
+                    <span className={`font-bold text-base ${receiptTx.direction === 'credit' ? 'text-green-600' : 'text-red-600'}`}>
+                      ₹{(Number(receiptTx.amount) || 0).toLocaleString('en-IN')}
+                    </span>
+                    <span className={`px-2 py-0.5 text-[11px] font-semibold rounded ${receiptTx.direction === 'credit' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                      {receiptTx.direction === 'credit' ? 'Credit' : 'Debit'}
+                    </span>
+                    <span className={`px-2 py-0.5 text-[11px] font-semibold rounded capitalize ${receiptTx.status === 'completed' ? 'bg-blue-100 text-blue-700' : receiptTx.status === 'failed' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                      {receiptTx.status}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-3 pt-2 border-t border-gray-200/60">
+                  <span className="text-gray-500">Invoice</span>
+                  <span className="font-semibold text-gray-900">{getInvoiceNumber(receiptTx)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-gray-500">Date &amp; Time</span>
+                  <span className="text-gray-800">
+                    {receiptTx.created_at
+                      ? new Date(receiptTx.created_at).toLocaleString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : '-'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-gray-500">Category</span>
+                  <span className="font-medium text-gray-800">{formatCategory(receiptTx.reference_type)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-gray-500">Farmer / Account</span>
+                  <span className="font-semibold text-gray-900">{receiptTx.farmer_name || 'Farmer'}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-gray-500">Phone</span>
+                  <span className="text-gray-800 tabular-nums">{receiptTx.phone || 'N/A'}</span>
+                </div>
+                <div className="pt-2 border-t border-gray-200/60">
+                  <span className="text-gray-500 block text-xs mb-1">Description</span>
+                  <p className="text-gray-800 text-sm whitespace-pre-wrap">{receiptTx.description || '-'}</p>
+                </div>
+              </div>
+            </div>
+            <div className="modal-footer flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setPreviewInvoiceTx(receiptTx)}
+                className="px-3.5 py-2 rounded-xl border border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100 text-sm font-semibold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Eye size={15} /> Preview
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleDownloadReceipt(receiptTx)}
+                  className="btn-primary text-sm inline-flex items-center gap-1.5"
+                >
+                  <Download size={15} /> Download Receipt
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {previewInvoiceTx && (
+        <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0 z-[60]" {...previewOverlayProps}>
+          <div {...previewContentProps} className="modal-content max-w-2xl w-full mx-3 max-h-[92vh] overflow-y-auto focus:outline-none">
+            <div className="modal-header">
+              <h3 className="font-bold text-gray-900">Invoice Preview — {getInvoiceNumber(previewInvoiceTx)}</h3>
+              <button
+                type="button"
+                onClick={() => setPreviewInvoiceTx(null)}
+                aria-label="Close invoice preview"
+                className="btn-icon"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="border border-gray-200 rounded-xl p-6 bg-white space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-green-600 pb-4">
+                  <div className="flex items-center gap-3">
+                    <img
+                      src={BRAND_LOGO_DATA_URI}
+                      alt={BRAND_NAME}
+                      className="w-14 h-14 rounded-full object-cover object-center border border-green-100"
+                    />
+                    <span className="text-xl font-bold text-green-700">{BRAND_NAME}</span>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-xl font-bold text-gray-800">BILL / RECEIPT</div>
+                    <span className={`inline-block mt-1 px-2.5 py-0.5 text-[11px] font-bold uppercase rounded-full ${previewInvoiceTx.status === 'completed' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
+                      {previewInvoiceTx.status}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                  <div className="bg-gray-50 p-3.5 rounded-lg border border-gray-100 space-y-2">
+                    <div>
+                      <p className="text-[11px] uppercase text-gray-500">Invoice Number</p>
+                      <p className="font-semibold text-gray-900">{getInvoiceNumber(previewInvoiceTx)}</p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] uppercase text-gray-500">Date &amp; Time</p>
+                      <p className="font-semibold text-gray-900">
+                        {previewInvoiceTx.created_at
+                          ? new Date(previewInvoiceTx.created_at).toLocaleString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : '-'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] uppercase text-gray-500">Category</p>
+                      <p className="font-semibold text-gray-900">{formatCategory(previewInvoiceTx.reference_type)}</p>
+                    </div>
+                  </div>
+                  <div className="bg-gray-50 p-3.5 rounded-lg border border-gray-100 space-y-2">
+                    <div>
+                      <p className="text-[11px] uppercase text-gray-500">Farmer / Account</p>
+                      <p className="font-semibold text-gray-900">{previewInvoiceTx.farmer_name || 'Farmer'}</p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] uppercase text-gray-500">Phone</p>
+                      <p className="font-semibold text-gray-900 tabular-nums">{previewInvoiceTx.phone || 'N/A'}</p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] uppercase text-gray-500">Direction</p>
+                      <p className="font-semibold text-gray-900">{previewInvoiceTx.direction === 'credit' ? 'Credit' : 'Debit'}</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border border-gray-200 rounded-lg overflow-hidden">
+                  <table className="w-full text-sm">
+                    <thead className="bg-gray-100 text-gray-600 text-xs uppercase">
+                      <tr>
+                        <th className="text-left p-3">Description</th>
+                        <th className="text-left p-3">Type</th>
+                        <th className="text-right p-3">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr className="border-t border-gray-200">
+                        <td className="p-3 font-medium text-gray-800">{previewInvoiceTx.description || formatCategory(previewInvoiceTx.reference_type)}</td>
+                        <td className="p-3 text-gray-700">{previewInvoiceTx.direction === 'credit' ? 'Credit' : 'Debit'}</td>
+                        <td className="p-3 text-right font-semibold text-gray-900">₹{(Number(previewInvoiceTx.amount) || 0).toLocaleString('en-IN')}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className={`text-right text-lg font-bold ${previewInvoiceTx.direction === 'credit' ? 'text-green-700' : 'text-red-700'}`}>
+                  Total Payment: ₹{(Number(previewInvoiceTx.amount) || 0).toLocaleString('en-IN')}
+                </div>
+
+                <div className="text-center text-xs text-gray-500 border-t border-gray-200 pt-4">
+                  Thank you for choosing {BRAND_NAME}!<br />
+                  This is a system-generated electronic invoice receipt.
+                </div>
+              </div>
+            </div>
+            <div className="modal-footer flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setPreviewInvoiceTx(null)} className="btn-ghost">Close</button>
+              <button type="button" onClick={() => handlePrintReceipt(previewInvoiceTx)} className="px-3.5 py-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-sm font-semibold inline-flex items-center gap-1.5">
+                <Printer size={15} /> Print
+              </button>
+              <button type="button" onClick={() => handleDownloadReceipt(previewInvoiceTx)} className="btn-primary text-sm inline-flex items-center gap-1.5">
+                <Download size={15} /> Download Receipt
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

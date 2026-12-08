@@ -40,6 +40,7 @@ export default function DashboardView() {
   const { data, isLoading: loading, isError, refetch } = useQuery<any>({
     queryKey: ['admin-dashboard'],
     queryFn: () => adminService.getDashboard(),
+    refetchOnMount: 'always',
     ...CACHE_TIMES.SHORT
   });
 

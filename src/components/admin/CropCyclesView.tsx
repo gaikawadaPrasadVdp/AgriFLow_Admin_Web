@@ -5,11 +5,13 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
 import { Search, Sprout } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 import { TableSkeleton, PaginationBar, SortableTh } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function CropCyclesView() {
   const { t } = useTranslation();
+  const { user } = useAuth();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
@@ -17,6 +19,7 @@ export default function CropCyclesView() {
   const { data, isLoading: loading, isFetching, isError } = useQuery<any>({
     queryKey: ['admin-crops', page, pageSize, statusFilter, search, sort, order],
     queryFn: () => managerService.getCropsPaginated({ page, page_size: pageSize, status: statusFilter, search, sort, order }),
+    enabled: !!user,
     placeholderData: keepPreviousData,
   });
   const crops = data?.items || [];

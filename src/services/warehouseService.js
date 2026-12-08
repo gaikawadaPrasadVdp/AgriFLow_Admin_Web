@@ -47,6 +47,15 @@ export const warehouseService = {
     });
   },
 
+  async getWarehouseInventory(warehouseId) {
+    const res = await apiClient.get(API_ENDPOINTS.WAREHOUSES.INVENTORY(warehouseId));
+    const list = Array.isArray(res) ? res : res?.data || [];
+    return list.map((inv) => ({
+      ...inv,
+      quantity_kg: parseFloat(inv.quantity_kg || 0),
+    }));
+  },
+
   async getWarehouseSlots(warehouseId, date) {
     const res = await apiClient.get(API_ENDPOINTS.WAREHOUSE_SLOTS.LIST_CREATE, {
       warehouse_id: warehouseId || undefined,

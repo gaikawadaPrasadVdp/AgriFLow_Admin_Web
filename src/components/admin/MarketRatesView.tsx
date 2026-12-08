@@ -6,11 +6,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
 import marketService from '@/services/marketService';
 import { CACHE_TIMES } from '@/lib/queryConfig';
-import { TrendingUp, Plus, X, CheckCircle, Edit, Search } from 'lucide-react';
+import { TrendingUp, Plus, X, CheckCircle, Edit, Trash2, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
 import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
-import { GridSkeleton, PaginationBar, Tooltip, useModalDialog } from '@/components/ui';
+import { ConfirmDialog, GridSkeleton, PaginationBar, Tooltip, useModalDialog } from '@/components/ui';
 import { usePagination, paginateArray } from '@/hooks/usePagination';
 
 const CROP_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane', 'Turmeric', 'Chili'];
@@ -24,8 +24,11 @@ export default function MarketRatesView() {
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, setSortOrder } = usePagination(9, 'crop', 'asc');
-  const [form, setForm] = useState({ id: null as string | null, crop_type: 'Rice', grade: 'A', price_per_kg: '' });
-  const [bulkPrices, setBulkPrices] = useState({ A: '', B: '', C: '' });
+  const [editingCrop, setEditingCrop] = useState<string | null>(null);
+  const [deleteTargetCrop, setDeleteTargetCrop] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [form, setForm] = useState({ crop_type: 'Rice' });
+  const [bulkPrices, setBulkPrices] = useState<Record<'A' | 'B' | 'C', string>>({ A: '', B: '', C: '' });
   const [rateErrors, setRateErrors] = useState<Record<string, string | null>>({});
 
   const modalDialog = useModalDialog(showModal, () => {
@@ -35,55 +38,83 @@ export default function MarketRatesView() {
   const { data: rates = [], isLoading: loading, isError, refetch } = useQuery<any[]>({
     queryKey: ['admin-market-rates'],
     queryFn: () => marketService.getRates(),
+    enabled: !!user,
     ...CACHE_TIMES.LONG
   });
 
-  const openAdd = () => { setForm({ id: null, crop_type: 'Rice', grade: 'A', price_per_kg: '' }); setBulkPrices({ A: '', B: '', C: '' }); setRateErrors({}); setShowModal(true); };
-  const openEdit = (r: any) => { setForm({ ...r }); setRateErrors({}); setShowModal(true); };
+  const openAdd = () => {
+    setEditingCrop(null);
+    setForm({ crop_type: 'Rice' });
+    setBulkPrices({ A: '', B: '', C: '' });
+    setRateErrors({});
+    setShowModal(true);
+  };
+
+  const openEditCrop = (crop: string, cropRates: any[]) => {
+    const byGrade: Record<'A' | 'B' | 'C', string> = { A: '', B: '', C: '' };
+    for (const r of cropRates) {
+      if (r.grade === 'A' || r.grade === 'B' || r.grade === 'C') {
+        byGrade[r.grade as 'A' | 'B' | 'C'] = r.price_per_kg != null ? String(r.price_per_kg) : '';
+      }
+    }
+    setEditingCrop(crop);
+    setForm({ crop_type: crop });
+    setBulkPrices(byGrade);
+    setRateErrors({});
+    setShowModal(true);
+  };
+
+  const handleDeleteCrop = async () => {
+    if (!deleteTargetCrop) return;
+    setDeleting(true);
+    try {
+      await marketService.deleteCropRates(deleteTargetCrop);
+      toast.success(`Deleted market rates for ${deleteTargetCrop}`);
+      setDeleteTargetCrop(null);
+      queryClient.invalidateQueries({ queryKey: ['admin-market-rates'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-market-rates-widget'] });
+    } catch (err: any) {
+      toast.error(err.message || `Failed to delete rates for ${deleteTargetCrop}`);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const today = new Date().toISOString().split('T')[0];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (form.id) {
-      const priceErr = validators.positiveNumber(form.price_per_kg, null, 'Price per kg');
-      setRateErrors({ price_per_kg: priceErr });
-      if (priceErr) { toast.error(priceErr); return; }
-    } else {
-      const entries = GRADES.filter(g => bulkPrices[g] !== '');
-      if (!entries.length) {
-        setRateErrors({ bulk: 'Enter at least one grade price' });
-        toast.error('Enter at least one grade price');
-        return;
-      }
-      const nextErrors: Record<string, string | null> = {};
-      for (const g of entries) {
-        const err = validators.positiveNumber(bulkPrices[g], null, `Grade ${g} price`);
+    const nextErrors: Record<string, string | null> = {};
+    for (const g of GRADES) {
+      const val = (bulkPrices[g] ?? '').trim();
+      if (!val) {
+        nextErrors[g] = `Grade ${g} price is required`;
+      } else {
+        const err = validators.positiveNumber(val, null, `Grade ${g} price`);
         if (err) nextErrors[g] = err;
       }
-      setRateErrors(nextErrors);
-      const firstErr = Object.values(nextErrors).find(Boolean);
-      if (firstErr) { toast.error(firstErr); return; }
     }
+    if (Object.values(nextErrors).some(Boolean)) {
+      nextErrors.bulk = 'All 3 grades (Grade A, Grade B, and Grade C) prices are required';
+      setRateErrors(nextErrors);
+      toast.error('Please enter valid prices for all 3 grades (A, B, and C)');
+      return;
+    }
+    setRateErrors({});
     setSaving(true);
     try {
-      if (form.id) {
-        await marketService.updateRate(form.id, { crop_type: form.crop_type, grade: form.grade, price_per_kg: parseFloat(form.price_per_kg), effective_date: today });
-        toast.success(t('rate_updated'));
-      } else {
-        const entries = GRADES.filter(g => bulkPrices[g] !== '');
-        await marketService.setRatesBulk(
-          entries.map(g => ({
-            crop_type: form.crop_type,
-            grade: g,
-            price_per_kg: parseFloat(bulkPrices[g]),
-            effective_date: today,
-          }))
-        );
-        toast.success(t('rate_added'));
-      }
+      await marketService.setRatesBulk(
+        GRADES.map(g => ({
+          crop_type: editingCrop || form.crop_type,
+          grade: g,
+          price_per_kg: parseFloat(bulkPrices[g]),
+          effective_date: today,
+        }))
+      );
+      toast.success(editingCrop ? t('rate_updated', 'Market rates updated') : t('rate_added', 'Market rates saved'));
       setShowModal(false);
       queryClient.invalidateQueries({ queryKey: ['admin-market-rates'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-market-rates-widget'] });
     } catch (err: any) { toast.error(err.message || t('save_failed')); }
     finally { setSaving(false); }
   };
@@ -152,9 +183,35 @@ export default function MarketRatesView() {
           )
             : paginateArray(sortedGroups, page, pageSize).items.map(([crop, cropRates]: [string, any]) => (
               <div key={crop} className="glass-card overflow-hidden">
-                <div className="p-4 bg-gradient-to-r from-primary-50 to-white border-b border-gray-100 flex items-center gap-3">
-                  <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center text-lg">🌾</div>
-                  <h3 className="font-bold text-gray-800 text-lg">{crop}</h3>
+                <div className="p-4 bg-gradient-to-r from-primary-50 to-white border-b border-gray-100 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center text-lg shrink-0">🌾</div>
+                    <h3 className="font-bold text-gray-800 text-lg truncate">{crop}</h3>
+                  </div>
+                  {user?.role === 'super_admin' && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Tooltip content={`Edit ${crop} grades (A, B, C)`} position="top">
+                        <button
+                          type="button"
+                          onClick={() => openEditCrop(crop, cropRates)}
+                          aria-label={`Edit ${crop} market rates`}
+                          className="p-1.5 rounded-lg bg-white border border-gray-200 text-gray-500 hover:text-primary-600 hover:border-primary-200 shadow-sm transition-all"
+                        >
+                          <Edit size={15} />
+                        </button>
+                      </Tooltip>
+                      <Tooltip content={`Delete ${crop} market rates`} position="top">
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTargetCrop(crop)}
+                          aria-label={`Delete ${crop} market rates`}
+                          className="p-1.5 rounded-lg bg-white border border-gray-200 text-gray-500 hover:text-red-600 hover:border-red-200 shadow-sm transition-all"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </Tooltip>
+                    </div>
+                  )}
                 </div>
                 <div className="p-4 space-y-3">
                   {(cropRates as any[]).sort((a: any, b: any) => a.grade?.localeCompare(b.grade)).map((r: any) => (
@@ -162,16 +219,7 @@ export default function MarketRatesView() {
                       <div className="flex items-center gap-3">
                         <span className={`badge ${r.grade === 'A' ? 'badge-green' : r.grade === 'B' ? 'badge-yellow' : 'badge-gray'}`}>{t('grade')} {r.grade}</span>
                       </div>
-                      <div className="flex items-center gap-4">
-                        <span className="font-bold text-gray-800">₹{r.price_per_kg}<span className="text-xs text-gray-500 font-normal">/kg</span></span>
-                        {user?.role === 'super_admin' && (
-                          <div className="flex items-center gap-1">
-                            <Tooltip content={t('edit_rate', 'Edit rate')} position="top">
-                              <button type="button" onClick={() => openEdit(r)} aria-label={`Edit ${crop} Grade ${r.grade} rate`} className="p-1.5 rounded bg-white border border-gray-200 text-gray-500 hover:text-primary-600 hover:border-primary-200 shadow-sm transition-all"><Edit size={14} /></button>
-                            </Tooltip>
-                          </div>
-                        )}
-                      </div>
+                      <span className="font-bold text-gray-800">₹{r.price_per_kg}<span className="text-xs text-gray-500 font-normal">/kg</span></span>
                     </div>
                   ))}
                 </div>
@@ -203,70 +251,71 @@ export default function MarketRatesView() {
             <div className="modal-header">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center"><TrendingUp size={20} className="text-primary-600" /></div>
-                <div><h3 className="font-bold text-gray-800">{form.id ? t('edit_rate') : t('set_new_rate')}</h3></div>
+                <div><h3 className="font-bold text-gray-800">{editingCrop ? `${t('edit_rate', 'Edit Rate')} — ${editingCrop}` : t('set_new_rate', 'Set New Rate')}</h3></div>
               </div>
               <button type="button" onClick={() => setShowModal(false)} aria-label="Close market rate modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form id="market-rate-form" onSubmit={handleSubmit} noValidate className="modal-body space-y-4">
               <div>
                 <label className="label">{t("crop_type")} *</label>
-                <select value={form.crop_type} onChange={e => setForm(f => ({ ...f, crop_type: e.target.value }))} className="input-field" disabled={!!form.id}>
-                  {CROP_TYPES.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
+                {editingCrop ? (
+                  <input type="text" value={editingCrop} disabled className="input-field bg-gray-100 text-gray-700" />
+                ) : (
+                  <select value={form.crop_type} onChange={e => setForm(f => ({ ...f, crop_type: e.target.value }))} className="input-field min-h-[42px] py-2 leading-normal">
+                    {CROP_TYPES.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                )}
               </div>
-              {form.id ? (
-                <div>
-                  <label className="label">{t("price_per_kg")} ({t('grade')} {form.grade}) *</label>
-                  <input
-                    type="number"
-                    value={form.price_per_kg}
-                    onChange={e => { setForm(f => ({ ...f, price_per_kg: e.target.value })); setRateErrors(prev => ({ ...prev, price_per_kg: null })); }}
-                    onBlur={() => setRateErrors(prev => ({ ...prev, price_per_kg: validators.positiveNumber(form.price_per_kg, null, 'Price per kg') }))}
-                    className={`input-field ${rateErrors.price_per_kg ? 'border-red-400 ring-1 ring-red-200' : ''}`}
-                    step="0.5"
-                    min="0.5"
-                    required
-                  />
-                  <FieldError error={rateErrors.price_per_kg} />
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <label className="label">{t("price_per_kg")} *</label>
-                  {GRADES.map(g => (
-                    <div key={g}>
-                      <div className="flex items-center gap-3">
-                        <span className={`w-16 text-center text-xs font-bold px-2 py-1 rounded-full ${g === 'A' ? 'bg-green-100 text-green-700' : g === 'B' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-600'}`}>{t('grade')} {g}</span>
-                        <input
-                          type="number"
-                          value={bulkPrices[g]}
-                          onChange={e => { setBulkPrices(p => ({ ...p, [g]: e.target.value })); setRateErrors(prev => ({ ...prev, [g]: null, bulk: null })); }}
-                          onBlur={() => {
-                            if (bulkPrices[g] !== '') {
-                              setRateErrors(prev => ({ ...prev, [g]: validators.positiveNumber(bulkPrices[g], null, `Grade ${g} price`) }));
-                            }
-                          }}
-                          placeholder="₹ per kg"
-                          className={`input-field flex-1 ${rateErrors[g] ? 'border-red-400 ring-1 ring-red-200' : ''}`}
-                          step="0.5"
-                          min="0.5"
-                        />
-                      </div>
-                      <FieldError error={rateErrors[g]} />
+              <div className="space-y-3">
+                <label className="label">{t("price_per_kg")} (All 3 Grades Required) *</label>
+                {GRADES.map(g => (
+                  <div key={g}>
+                    <div className="flex items-center gap-3">
+                      <span className={`w-20 text-center text-xs font-bold px-2 py-1.5 rounded-full ${g === 'A' ? 'bg-green-100 text-green-700' : g === 'B' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-600'}`}>{t('grade')} {g} *</span>
+                      <input
+                        type="number"
+                        value={bulkPrices[g]}
+                        onChange={e => { setBulkPrices(p => ({ ...p, [g]: e.target.value })); setRateErrors(prev => ({ ...prev, [g]: null, bulk: null })); }}
+                        onBlur={() => {
+                          const val = (bulkPrices[g] ?? '').trim();
+                          setRateErrors(prev => ({
+                            ...prev,
+                            [g]: !val ? `Grade ${g} price is required` : validators.positiveNumber(val, null, `Grade ${g} price`),
+                          }));
+                        }}
+                        placeholder="₹ per kg"
+                        className={`input-field flex-1 ${rateErrors[g] ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                        step="0.5"
+                        min="0.5"
+                        required
+                      />
                     </div>
-                  ))}
-                  <FieldError error={rateErrors.bulk} />
-                </div>
-              )}
+                    <FieldError error={rateErrors[g]} />
+                  </div>
+                ))}
+                <FieldError error={rateErrors.bulk} />
+              </div>
             </form>
             <div className="modal-footer">
               <button type="button" onClick={() => setShowModal(false)} className="btn-ghost">{t("cancel")}</button>
-              <button type="submit" form="market-rate-form" disabled={saving || (form.id ? !form.price_per_kg : !bulkPrices.A && !bulkPrices.B && !bulkPrices.C)} className="btn-primary flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+              <button type="submit" form="market-rate-form" disabled={saving} className="btn-primary flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
                 {saving ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <CheckCircle size={16} />}{saving ? t('saving') : t('save_rate')}
               </button>
             </div>
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={!!deleteTargetCrop}
+        title="Delete Crop Market Rates"
+        description={`Delete all Grade A, B, and C market rates for "${deleteTargetCrop}"?`}
+        confirmLabel="Delete Rates"
+        variant="danger"
+        isLoading={deleting}
+        onConfirm={handleDeleteCrop}
+        onCancel={() => { if (!deleting) setDeleteTargetCrop(null); }}
+      />
     </div>
   );
 }

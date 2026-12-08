@@ -23,7 +23,7 @@ const DATE_RANGES = [
   { id: 'yesterday', label: 'Yesterday' },
   { id: '7days', label: 'Last 7 Days' },
   { id: '30days', label: 'Last 30 Days' },
-  { id: 'custom', label: 'Custom Range' },
+  { id: 'custom', label: 'Custom date range' },
 ];
 
 const REPORT_TYPES = [
@@ -36,6 +36,36 @@ const REPORT_TYPES = [
   { id: 'farm_visits', title: 'Farm Visits', icon: <MapPin size={18} /> },
   { id: 'warehouse_inventory', title: 'Warehouse Inventory', icon: <Warehouse size={18} /> },
 ];
+
+async function fetchAllPaginated(
+  fetcher: (params: { page: number; page_size: number }) => Promise<{ items: any[]; pagination?: { total_pages?: number } }>
+): Promise<any[]> {
+  const first = await fetcher({ page: 1, page_size: 100 });
+  const all = [...(first?.items || [])];
+  const totalPages = first?.pagination?.total_pages || 1;
+  for (let p = 2; p <= totalPages; p++) {
+    const next = await fetcher({ page: p, page_size: 100 });
+    if (next?.items?.length) {
+      all.push(...next.items);
+    }
+  }
+  return all;
+}
+
+function formatDateYMD(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function escapeCsvCell(val: unknown): string {
+  const str = String(val ?? '');
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
 
 function getDateBounds(range: string, customStart: string, customEnd: string) {
   const now = new Date();
@@ -55,8 +85,13 @@ function getDateBounds(range: string, customStart: string, customEnd: string) {
     const s = new Date(now); s.setDate(s.getDate() - 29);
     return { start: startOfDay(s), end: endOfDay(now) };
   }
-  if (range === 'custom' && customStart && customEnd) {
-    return { start: startOfDay(new Date(customStart)), end: endOfDay(new Date(customEnd)) };
+  if (range === 'custom' && customStart && customEnd && customStart <= customEnd) {
+    const [sy, sm, sd] = customStart.split('-').map(Number);
+    const [ey, em, ed] = customEnd.split('-').map(Number);
+    return {
+      start: startOfDay(new Date(sy, sm - 1, sd)),
+      end: endOfDay(new Date(ey, em - 1, ed)),
+    };
   }
   return null;
 }
@@ -80,12 +115,44 @@ export default function ReportsView() {
     ...CACHE_TIMES.SHORT
   });
 
-  const { data: rawFarmersData = [] } = useQuery<any>({ queryKey: ['report-farmers'], queryFn: () => adminService.getFarmers(), enabled: isSuperAdmin && reportType === 'farmer_registrations', ...CACHE_TIMES.MEDIUM });
-  const { data: rawSeedPurchasesData = [] } = useQuery<any>({ queryKey: ['report-seed-purchases'], queryFn: () => adminService.getSeedPurchases(), enabled: isSuperAdmin && reportType === 'seed_purchases', ...CACHE_TIMES.MEDIUM });
-  const { data: rawGrainSalesData = [] } = useQuery<any>({ queryKey: ['report-grain-sales'], queryFn: () => managerService.getGrainSales(), enabled: isSuperAdmin && reportType === 'grain_sales', ...CACHE_TIMES.MEDIUM });
-  const { data: rawTransactionsData = [] } = useQuery<any>({ queryKey: ['report-transactions'], queryFn: () => ledgerService.getTransactions(), enabled: isSuperAdmin && (reportType === 'transactions' || reportType === 'credit_ledger' || reportType === 'daily_billing'), ...CACHE_TIMES.MEDIUM });
-  const { data: rawFarmVisitsData = [] } = useQuery<any>({ queryKey: ['report-visits'], queryFn: () => managerService.getVisits(), enabled: isSuperAdmin && reportType === 'farm_visits', ...CACHE_TIMES.MEDIUM });
+  const { data: rawFarmersData = [] } = useQuery<any>({
+    queryKey: ['report-farmers-all'],
+    queryFn: () => fetchAllPaginated(({ page, page_size }) => adminService.getFarmersPaginated({ page, page_size })),
+    enabled: isSuperAdmin && reportType === 'farmer_registrations',
+    ...CACHE_TIMES.MEDIUM,
+  });
+  const { data: rawSeedPurchasesData = [] } = useQuery<any>({
+    queryKey: ['report-seed-purchases-all'],
+    queryFn: () => fetchAllPaginated(({ page, page_size }) => adminService.getSeedPurchasesPaginated({ page, page_size })),
+    enabled: isSuperAdmin && reportType === 'seed_purchases',
+    ...CACHE_TIMES.MEDIUM,
+  });
+  const { data: rawGrainSalesData = [] } = useQuery<any>({
+    queryKey: ['report-grain-sales-all'],
+    queryFn: () => fetchAllPaginated(({ page, page_size }) => managerService.getGrainSalesPaginated({ page, page_size })),
+    enabled: isSuperAdmin && reportType === 'grain_sales',
+    ...CACHE_TIMES.MEDIUM,
+  });
+  const { data: rawTransactionsData = [] } = useQuery<any>({
+    queryKey: ['report-transactions-all'],
+    queryFn: () => fetchAllPaginated(({ page, page_size }) => ledgerService.getTransactionsPaginated({ page, page_size })),
+    enabled: isSuperAdmin && (reportType === 'transactions' || reportType === 'credit_ledger' || reportType === 'daily_billing'),
+    ...CACHE_TIMES.MEDIUM,
+  });
+  const { data: rawFarmVisitsData = [] } = useQuery<any>({
+    queryKey: ['report-visits-all'],
+    queryFn: () => fetchAllPaginated(({ page, page_size }) => managerService.getVisitsPaginated({ page, page_size })),
+    enabled: isSuperAdmin && reportType === 'farm_visits',
+    ...CACHE_TIMES.MEDIUM,
+  });
   const { data: rawWarehousesData = [] } = useQuery<any>({ queryKey: ['report-warehouses'], queryFn: () => warehouseService.getWarehouses(), enabled: isSuperAdmin && reportType === 'warehouse_inventory', ...CACHE_TIMES.LONG });
+
+  const customRangeError = useMemo(() => {
+    if (reportType === 'warehouse_inventory' || dateRange !== 'custom') return null;
+    if (!customStart || !customEnd) return 'Select both From and To dates to apply a custom date range.';
+    if (customStart > customEnd) return 'From date cannot be later than To date.';
+    return null;
+  }, [reportType, dateRange, customStart, customEnd]);
 
   const bounds = useMemo(() => getDateBounds(dateRange, customStart, customEnd), [dateRange, customStart, customEnd]);
 
@@ -193,10 +260,26 @@ export default function ReportsView() {
     }
   }, [reportType, rawFarmersData, rawSeedPurchasesData, rawGrainSalesData, rawTransactionsData, rawFarmVisitsData, rawWarehousesData, bounds]);
 
-  const rangeLabel = DATE_RANGES.find(r => r.id === dateRange)?.label || 'All Time';
+  const rangeLabel = useMemo(() => {
+    if (dateRange === 'custom' && customStart && customEnd && !customRangeError) {
+      return `${customStart} to ${customEnd}`;
+    }
+    return DATE_RANGES.find(r => r.id === dateRange)?.label || 'All Time';
+  }, [dateRange, customStart, customEnd, customRangeError]);
   const reportMeta = REPORT_TYPES.find(r => r.id === reportType) || REPORT_TYPES[0];
 
+  const buildReportSlugAndDates = () => {
+    const slug = reportMeta.title.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+    if (reportType === 'warehouse_inventory' || !bounds) {
+      return `SriSivaSaiSeeds_${slug}_${formatDateYMD(new Date())}`;
+    }
+    const fromStr = formatDateYMD(bounds.start);
+    const toStr = formatDateYMD(bounds.end);
+    return `SriSivaSaiSeeds_${slug}_${fromStr}_to_${toStr}`;
+  };
+
   const handleDownload = async () => {
+    if (customRangeError) return toast.error(customRangeError);
     if (reportConfig.rows.length === 0) return toast.error('No data found for the selected range.');
     setExportProgress({ pct: 30, label: `Preparing ${reportConfig.rows.length} rows...` });
     await new Promise((r) => setTimeout(r, 120));
@@ -208,10 +291,30 @@ export default function ReportsView() {
       summary: reportConfig.summary,
       columns: reportConfig.columns,
       rows: reportConfig.rows,
-    }, `SriSivaSaiSeeds_${reportMeta.title.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}`);
+    }, buildReportSlugAndDates());
     setExportProgress({ pct: 100, label: 'Report exported!' });
-    toast.success('Report downloaded');
+    toast.success('PDF report downloaded');
     setTimeout(() => setExportProgress(null), 500);
+  };
+
+  const handleExportCsv = () => {
+    if (customRangeError) return toast.error(customRangeError);
+    if (reportConfig.rows.length === 0) return toast.error('No data found for the selected range.');
+    const lines = [
+      reportConfig.columns.map(escapeCsvCell).join(','),
+      ...reportConfig.rows.map((row: any[]) => row.map(escapeCsvCell).join(',')),
+    ];
+    const csvContent = '\uFEFF' + lines.join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${buildReportSlugAndDates()}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${reportConfig.rows.length} rows to CSV`);
   };
 
   if (user && !isSuperAdmin) {
@@ -315,22 +418,45 @@ export default function ReportsView() {
         </div>
 
         {reportType !== 'warehouse_inventory' && (
-          <div className="flex flex-wrap items-center gap-2 mb-5">
-            {DATE_RANGES.map(r => (
-              <button
-                key={r.id}
-                onClick={() => { setDateRange(r.id); resetPage(); }}
-                className={`tab-btn ${dateRange === r.id ? 'active' : ''}`}
-              >
-                {r.label}
-              </button>
-            ))}
-            {dateRange === 'custom' && (
-              <div className="flex items-center gap-2 ml-2">
-                <input type="date" value={customStart} onChange={e => { setCustomStart(e.target.value); resetPage(); }} className="input-field py-1.5 text-sm" />
-                <span className="text-gray-400 text-sm">to</span>
-                <input type="date" value={customEnd} onChange={e => { setCustomEnd(e.target.value); resetPage(); }} className="input-field py-1.5 text-sm" />
-              </div>
+          <div className="space-y-3 mb-5">
+            <div className="flex flex-wrap items-center gap-2">
+              {DATE_RANGES.map(r => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => { setDateRange(r.id); resetPage(); }}
+                  className={`tab-btn ${dateRange === r.id ? 'active' : ''}`}
+                >
+                  {r.label}
+                </button>
+              ))}
+              {dateRange === 'custom' && (
+                <div className="flex flex-wrap items-center gap-2 sm:ml-2">
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-600">
+                    <span>From</span>
+                    <input
+                      type="date"
+                      aria-label="From date"
+                      value={customStart}
+                      onChange={e => { setCustomStart(e.target.value); resetPage(); }}
+                      className="input-field py-1.5 text-sm"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-600">
+                    <span>To</span>
+                    <input
+                      type="date"
+                      aria-label="To date"
+                      value={customEnd}
+                      onChange={e => { setCustomEnd(e.target.value); resetPage(); }}
+                      className="input-field py-1.5 text-sm"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+            {customRangeError && (
+              <p className="text-xs font-medium text-red-600" role="alert">{customRangeError}</p>
             )}
           </div>
         )}
@@ -339,18 +465,29 @@ export default function ReportsView() {
           <div>
             <p className="text-sm font-semibold text-gray-700">{reportMeta.title}</p>
             <p className="text-xs text-gray-500">
-              {reportConfig.rows.length} record(s) ready{reportType !== 'warehouse_inventory' ? ` · ${rangeLabel}` : ''}
-              {reportConfig.summary[0] ? ` · ${reportConfig.summary[0]}` : ''}
+              {customRangeError
+                ? customRangeError
+                : `${reportConfig.rows.length} record(s) ready${reportType !== 'warehouse_inventory' ? ` · ${rangeLabel}` : ''}${reportConfig.summary[0] ? ` · ${reportConfig.summary[0]}` : ''}`}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleDownload}
-            disabled={!!exportProgress || reportConfig.rows.length === 0}
-            className="btn-primary flex items-center gap-2 shrink-0"
-          >
-            <Download size={16} /> {exportProgress ? 'Generating PDF...' : 'Download PDF'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={!!customRangeError || reportConfig.rows.length === 0}
+              className="btn-secondary flex items-center gap-2"
+            >
+              <Download size={16} /> Export CSV
+            </button>
+            <button
+              type="button"
+              onClick={handleDownload}
+              disabled={!!exportProgress || !!customRangeError || reportConfig.rows.length === 0}
+              className="btn-primary flex items-center gap-2"
+            >
+              <Download size={16} /> {exportProgress ? 'Generating PDF...' : 'Download PDF'}
+            </button>
+          </div>
         </div>
         {exportProgress && (
           <div className="mb-4 space-y-1.5">

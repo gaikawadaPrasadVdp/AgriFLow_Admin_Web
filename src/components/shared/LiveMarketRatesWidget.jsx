@@ -1,16 +1,22 @@
-import React, { useEffect, useState } from 'react';
-import { TrendingUp, X, ChevronDown } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { TrendingUp, X, ChevronDown, ChevronRight, ArrowLeft } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import marketService from '../../services/marketService';
 import { useAuth } from '../../context/AuthContext';
 import { Tooltip } from '@/components/ui/Tooltip';
 
+const GRADES = ['A', 'B', 'C'];
+
 export default function LiveMarketRatesWidget() {
   const { user } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
+  const [selectedCrop, setSelectedCrop] = useState(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setSelectedCrop(null);
+      return;
+    }
     const onKeyDown = (e) => {
       if (e.key === 'Escape') setIsOpen(false);
     };
@@ -24,6 +30,23 @@ export default function LiveMarketRatesWidget() {
     enabled: !!user?.id,
     refetchInterval: 30000,
   });
+
+  const groupedByCrop = useMemo(() => {
+    const map = {};
+    for (const rate of marketRates) {
+      const crop = rate?.crop_type;
+      if (!crop) continue;
+      if (!map[crop]) map[crop] = {};
+      if (rate?.grade) map[crop][rate.grade] = rate;
+    }
+    return Object.keys(map)
+      .sort((a, b) => a.localeCompare(b))
+      .map((crop) => ({ crop, grades: map[crop] }));
+  }, [marketRates]);
+
+  const activeCropEntry = selectedCrop
+    ? groupedByCrop.find((item) => item.crop === selectedCrop) || null
+    : null;
 
   return (
     <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom)+20px)] md:bottom-6 right-4 md:right-6 z-[9999] flex flex-col items-end">
@@ -47,21 +70,51 @@ export default function LiveMarketRatesWidget() {
               <div className="flex justify-center p-4">
                 <div className="w-6 h-6 border-2 border-primary-200 border-t-primary-600 rounded-full animate-spin"></div>
               </div>
-            ) : marketRates.length === 0 ? (
+            ) : groupedByCrop.length === 0 ? (
               <p className="text-center text-sm text-gray-500 py-4">No rates available right now.</p>
-            ) : (
+            ) : activeCropEntry ? (
               <div className="space-y-3">
-                {marketRates.map((rate, idx) => (
-                  <div key={idx} className="bg-white p-3 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between group hover:border-primary-200 transition-colors">
-                    <div>
-                      <p className="font-bold text-gray-800 text-sm">{rate.crop_type}</p>
-                      <span className="text-[10px] font-medium text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded mt-1 inline-block">Grade {rate.grade}</span>
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-200">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCrop(null)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-700 hover:text-primary-800"
+                  >
+                    <ArrowLeft size={14} /> All Crops
+                  </button>
+                  <span className="font-bold text-gray-800 text-sm truncate">{activeCropEntry.crop}</span>
+                </div>
+                {GRADES.map((grade) => {
+                  const rate = activeCropEntry.grades[grade];
+                  return (
+                    <div key={grade} className="bg-white p-3 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between">
+                      <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${grade === 'A' ? 'bg-green-100 text-green-700' : grade === 'B' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-600'}`}>
+                        Grade {grade}
+                      </span>
+                      {rate ? (
+                        <div className="text-right tabular-nums">
+                          <p className="text-base font-bold text-green-600">₹{rate.price_per_kg}</p>
+                          <p className="text-[10px] text-gray-400">per kg</p>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-gray-400 italic">Not set</span>
+                      )}
                     </div>
-                    <div className="text-right tabular-nums">
-                      <p className="text-lg font-bold text-green-600">₹{rate.price_per_kg}</p>
-                      <p className="text-[10px] text-gray-400">per kg</p>
-                    </div>
-                  </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {groupedByCrop.map(({ crop }) => (
+                  <button
+                    key={crop}
+                    type="button"
+                    onClick={() => setSelectedCrop(crop)}
+                    className="w-full text-left bg-white p-3 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between group hover:border-primary-300 hover:bg-primary-50/30 transition-colors"
+                  >
+                    <span className="font-bold text-gray-800 text-sm">{crop}</span>
+                    <ChevronRight size={16} className="text-gray-400 group-hover:text-primary-600 transition-colors" />
+                  </button>
                 ))}
               </div>
             )}

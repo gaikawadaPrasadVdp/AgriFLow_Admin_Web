@@ -7,7 +7,7 @@ import adminService from '@/services/adminService';
 import storageService from '@/services/storageService';
 import { useAuth } from '@/context/AuthContext';
 import { CACHE_TIMES } from '@/lib/queryConfig';
-import { Package, Plus, X, CheckCircle, Edit, Search, Trash2, ImagePlus, Camera, RefreshCw } from 'lucide-react';
+import { Package, Plus, X, CheckCircle, Edit, Search, Trash2, ImagePlus, Camera, RefreshCw, Eye, Warehouse as WarehouseIcon, ChevronDown } from 'lucide-react';
 import toast from 'react-hot-toast';
 import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
@@ -16,6 +16,7 @@ import { usePagination, paginateArray, sortArray } from '@/hooks/usePagination';
 
 const SEED_GRADES = ['A', 'B', 'C'] as const;
 const CROP_OPTIONS = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane', 'Turmeric', 'Chili', 'Pulses', 'Oilseeds'];
+const VARIETY_OPTIONS = ['Hybrid', 'Open Pollinated (OP)', 'BPT-5204 (Sona Masoori)', 'RNR-15048', 'MTU-1010', 'Kaveri', 'Siri', 'Bt Cotton', 'Desi', 'Certified', 'Foundation'];
 
 type GradeKey = (typeof SEED_GRADES)[number];
 type SeedFormState = {
@@ -50,8 +51,34 @@ const createDefaultForm = (): SeedFormState => ({
   },
 });
 
+function compressDataUrl(dataUrl: string, maxDim = 256, quality = 0.8): Promise<string> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') return resolve(dataUrl);
+    const img = new window.Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+      const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return resolve(dataUrl);
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 function SeedThumb({ src, name }: { src?: string | null; name: string }) {
   const [broken, setBroken] = useState(false);
+
+  useEffect(() => {
+    setBroken(false);
+  }, [src]);
+
   if (!src || broken) {
     return (
       <div className="w-10 h-10 rounded-lg bg-primary-50 border border-primary-100 flex items-center justify-center text-primary-600 shrink-0">
@@ -78,7 +105,7 @@ export default function SeedsInventoryView() {
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
-  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'name', 'asc');
+  const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
   const [form, setForm] = useState<SeedFormState>(createDefaultForm);
   const [initialForm, setInitialForm] = useState<SeedFormState>(createDefaultForm);
 
@@ -90,7 +117,49 @@ export default function SeedsInventoryView() {
   const [cameraBusy, setCameraBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
   const [deleting, setDeleting] = useState(false);
+  const [detailSeed, setDetailSeed] = useState<any>(null);
+  const [warehousePickerOpen, setWarehousePickerOpen] = useState(false);
+  const [warehouseSearch, setWarehouseSearch] = useState('');
+  const warehousePickerRef = useRef<HTMLDivElement>(null);
+  const [warehousePopover, setWarehousePopover] = useState<{
+    seedId: string;
+    seedName: string;
+    warehouses: any[];
+    anchorRect?: { top: number; left: number; right: number; bottom: number };
+  } | null>(null);
+  const [gradesPopover, setGradesPopover] = useState<{
+    seedId: string;
+    seedName: string;
+    entries: { key: string; price: number }[];
+    anchorRect?: { top: number; left: number; right: number; bottom: number };
+  } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setWarehousePopover(null);
+        setGradesPopover(null);
+        setDetailSeed(null);
+        setWarehousePickerOpen(false);
+      }
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        warehousePickerOpen &&
+        warehousePickerRef.current &&
+        !warehousePickerRef.current.contains(e.target as Node)
+      ) {
+        setWarehousePickerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onMouseDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onMouseDown);
+    };
+  }, [warehousePickerOpen]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -262,7 +331,7 @@ export default function SeedsInventoryView() {
     };
     setForm(editState);
     setInitialForm(editState);
-    setLocalPreview(s.image_url || null);
+    setLocalPreview(null);
     setPreviewError(false);
     setUploadError(null);
     stopCamera();
@@ -372,24 +441,109 @@ export default function SeedsInventoryView() {
   );
   const sortedSeeds = sortArray(filtered, sort, order);
 
-  const activePreviewSrc = (!previewError && form.image_url) ? form.image_url : localPreview;
+  const activePreviewSrc = (!previewError && form.image_url)
+    ? form.image_url
+    : (localPreview && localPreview.startsWith('data:') ? localPreview : null);
 
-  const renderGradeBadges = (s: any) => {
-    const entries = [
+  const getGradeEntries = (s: any) =>
+    [
       { key: 'A', price: s.price_grade_a },
       { key: 'B', price: s.price_grade_b },
       { key: 'C', price: s.price_grade_c },
-    ].filter((g) => g.price != null && Number(g.price) > 0);
+    ]
+      .filter((g) => g.price != null && Number(g.price) > 0)
+      .map((g) => ({ key: g.key, price: Number(g.price) }));
+
+  const openPopoverAtButton = (
+    e: React.MouseEvent<HTMLButtonElement>
+  ): { top: number; left: number; right: number; bottom: number } => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return { top: rect.top, left: rect.left, right: rect.right, bottom: rect.bottom };
+  };
+
+  const renderCompactGrades = (s: any) => {
+    const entries = getGradeEntries(s);
     if (entries.length === 0) {
-      return <span className="text-[11px] text-gray-400">Standard</span>;
+      return <span className="text-xs text-gray-400">Standard</span>;
     }
+    const first = entries[0];
+    const remaining = entries.length - 1;
+    const isOpen = gradesPopover?.seedId === s.id;
     return (
-      <div className="flex flex-wrap gap-1">
-        {entries.map((g) => (
-          <span key={g.key} className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-[10px] font-semibold tabular-nums">
-            G{g.key}: ₹{g.price}
-          </span>
-        ))}
+      <div className="inline-flex items-center gap-1 whitespace-nowrap">
+        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold tabular-nums">
+          G{first.key}: ₹{first.price}
+        </span>
+        {remaining > 0 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setWarehousePopover(null);
+              if (isOpen) {
+                setGradesPopover(null);
+              } else {
+                setGradesPopover({
+                  seedId: s.id,
+                  seedName: s.name,
+                  entries,
+                  anchorRect: openPopoverAtButton(e),
+                });
+              }
+            }}
+            aria-expanded={isOpen}
+            aria-haspopup="dialog"
+            aria-label={`View all ${entries.length} grade prices for ${s.name}`}
+            className="inline-flex items-center px-2 py-0.5 rounded-md bg-gray-100 hover:bg-emerald-100 text-gray-700 hover:text-emerald-800 text-[11px] font-semibold transition-colors"
+          >
+            +{remaining} more
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const renderCompactWarehouses = (s: any) => {
+    const list = Array.isArray(s.warehouses) ? s.warehouses : [];
+    if (list.length === 0) {
+      return <span className="text-xs text-gray-400 italic">{t('unassigned', 'Unassigned')}</span>;
+    }
+    const first = list[0];
+    const remaining = list.length - 1;
+    const isOpen = warehousePopover?.seedId === s.id;
+    return (
+      <div className="inline-flex items-center gap-1.5 max-w-full whitespace-nowrap">
+        <span
+          title={first.name}
+          className="inline-block max-w-[130px] truncate px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200/70 text-[11px] font-semibold"
+        >
+          {first.name}
+        </span>
+        {remaining > 0 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setGradesPopover(null);
+              if (isOpen) {
+                setWarehousePopover(null);
+              } else {
+                setWarehousePopover({
+                  seedId: s.id,
+                  seedName: s.name,
+                  warehouses: list,
+                  anchorRect: openPopoverAtButton(e),
+                });
+              }
+            }}
+            aria-expanded={isOpen}
+            aria-haspopup="dialog"
+            aria-label={`View all ${list.length} warehouses for ${s.name}`}
+            className="inline-flex items-center px-2 py-0.5 rounded-md bg-gray-100 hover:bg-blue-100 text-gray-700 hover:text-blue-800 text-[11px] font-semibold transition-colors shrink-0"
+          >
+            +{remaining} more
+          </button>
+        )}
       </div>
     );
   };
@@ -405,14 +559,19 @@ export default function SeedsInventoryView() {
 
   return (
     <div className="animate-fade-in">
-      <div className="page-header">
-        <div><h1 className="page-title">{t('seeds_inventory')}</h1><p className="page-subtitle">{t("seeds_inventory_desc")}</p></div>
+      <div className="page-header flex flex-wrap items-center justify-between gap-4 mb-5">
+        <div className="min-w-0">
+          <h1 className="page-title">{t('seeds_inventory')}</h1>
+          <p className="page-subtitle">{t("seeds_inventory_desc")}</p>
+        </div>
         {canManageSeeds && (
-          <button type="button" onClick={openAdd} className="btn-primary flex items-center gap-2"><Plus size={16} />{t("add_seed")}</button>
+          <button type="button" onClick={openAdd} className="btn-primary flex items-center gap-2 shrink-0">
+            <Plus size={16} />{t("add_seed")}
+          </button>
         )}
       </div>
 
-      <div className="relative mb-6">
+      <div className="relative mb-5">
         <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
         <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder={t("search_seeds")} className="input-field pl-10" />
       </div>
@@ -434,56 +593,68 @@ export default function SeedsInventoryView() {
                 </div>
               )
               : paginateArray(sortedSeeds, page, pageSize).items.map((s: any) => (
-                <div key={s.id} className="p-4 space-y-2">
+                <div key={s.id} className="p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <SeedThumb src={s.image_url} name={s.name} />
+                    <button
+                      type="button"
+                      onClick={() => setDetailSeed(s)}
+                      className="flex items-center gap-3 min-w-0 text-left group"
+                    >
+                      <SeedThumb key={s.image_url || 'no-img'} src={s.image_url} name={s.name} />
                       <div className="min-w-0">
-                        <p className="font-semibold text-gray-800 truncate">{s.name}</p>
+                        <p className="font-semibold text-gray-800 truncate group-hover:text-primary-700">{s.name}</p>
                         <p className="text-xs text-gray-500 truncate">{s.variety || '-'}{s.crop_type ? ` · ${s.crop_type}` : ''}</p>
+                        {s.description && (
+                          <p className="text-[11px] text-gray-400 truncate">{s.description}</p>
+                        )}
                       </div>
-                    </div>
-                    <span className={`badge shrink-0 ${s.is_active ? 'badge-green' : 'badge-gray'}`}>{s.is_active ? t('active') : t('inactive')}</span>
+                    </button>
+                    <span className={`badge shrink-0 text-[11px] px-2 py-0.5 ${s.is_active ? 'badge-green' : 'badge-gray'}`}>{s.is_active ? t('active') : t('inactive')}</span>
                   </div>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600 tabular-nums">
                     <span className="font-bold text-agro-green">₹{s.price_per_kg}/kg</span>
                     <span className={s.stock_kg < 500 ? 'text-red-500 font-bold' : ''}>{(s.stock_kg / 100).toLocaleString('en-IN')} Qtl stock</span>
                     {s.stock_kg < 500 && <span className="text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded uppercase">{t('low')}</span>}
                     <span className="text-amber-600 font-semibold">{((s.on_hold_kg || 0) / 100).toLocaleString('en-IN')} Qtl on hold</span>
                   </div>
-                  {renderGradeBadges(s)}
-                  {s.warehouses && s.warehouses.length > 0 && (
-                    <div className="flex flex-wrap gap-1">{s.warehouses.map((w: any) => <span key={w.id} className="badge-blue text-[10px]">{w.name}</span>)}</div>
-                  )}
-                  {canManageSeeds && (
-                    <div className="flex gap-1.5 pt-1">
-                      <button type="button" onClick={() => openEdit(s)} aria-label={`Edit ${s.name}`} className="p-1.5 rounded-lg bg-blue-50 text-blue-500 hover:bg-blue-100" title={t('edit')}><Edit size={14} /></button>
-                      <button type="button" onClick={() => setDeleteTarget(s)} aria-label={`Delete ${s.name}`} className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100" title={t('delete', 'Delete')}><Trash2 size={14} /></button>
-                    </div>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {renderCompactGrades(s)}
+                    {renderCompactWarehouses(s)}
+                  </div>
+                  <div className="flex items-center gap-1.5 pt-1">
+                    <button type="button" onClick={() => setDetailSeed(s)} aria-label={`View ${s.name}`} className="p-1.5 rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200" title="View details"><Eye size={14} /></button>
+                    {canManageSeeds && (
+                      <>
+                        <button type="button" onClick={() => openEdit(s)} aria-label={`Edit ${s.name}`} className="p-1.5 rounded-lg bg-blue-50 text-blue-500 hover:bg-blue-100" title={t('edit')}><Edit size={14} /></button>
+                        <button type="button" onClick={() => setDeleteTarget(s)} aria-label={`Delete ${s.name}`} className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100" title={t('delete', 'Delete')}><Trash2 size={14} /></button>
+                      </>
+                    )}
+                  </div>
                 </div>
               ))
           }
         </div>
         {/* Desktop table */}
-        <div className="hidden sm:block table-container">
-          <table className="data-table">
-            <thead><tr>
-              <SortableTh label={t("seed_name")} column="name" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-              <th>{t("variety")}</th>
-              <SortableTh label={t("price_per_kg")} column="price_per_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-              <th>Grades</th>
-              <SortableTh label={t("stock_qtl", "Stock (Quintals)")} column="stock_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-              <SortableTh label={t("on_hold", "On Hold")} column="on_hold_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-              <th>{t("warehouse", "Warehouse")}</th>
-              <SortableTh label={t("status")} column="is_active" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-              {canManageSeeds && <th>{t("actions")}</th>}
-            </tr></thead>
-            <tbody>
-              {loading ? <tr><td colSpan={canManageSeeds ? 9 : 8} className="p-0"><TableSkeleton rows={5} /></td></tr>
+        <div className="hidden sm:block overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-gray-50/90 border-b border-gray-200 text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                <SortableTh label={t("seed_name")} column="name" currentSort={sort} currentOrder={order} onSort={toggleSort} className="px-4 py-3 min-w-[230px]" />
+                <th className="px-3 py-3 whitespace-nowrap">{t("variety")}</th>
+                <SortableTh label={t("price_per_kg")} column="price_per_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-3 py-3 text-right whitespace-nowrap" />
+                <th className="px-3 py-3 whitespace-nowrap">Grades</th>
+                <SortableTh label={t("stock_qtl", "Stock (Qtl)")} column="stock_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-3 py-3 text-right whitespace-nowrap" />
+                <SortableTh label={t("on_hold", "On Hold")} column="on_hold_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-3 py-3 text-right whitespace-nowrap" />
+                <th className="px-3 py-3 whitespace-nowrap min-w-[190px]">{t("warehouse", "Warehouse")}</th>
+                <SortableTh label={t("status")} column="is_active" currentSort={sort} currentOrder={order} onSort={toggleSort} className="px-3 py-3 whitespace-nowrap" />
+                <th className="px-4 py-3 text-right whitespace-nowrap">{t("actions")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {loading ? <tr><td colSpan={9} className="p-0"><TableSkeleton rows={5} /></td></tr>
                 : sortedSeeds.length === 0 ? (
                   <tr>
-                    <td colSpan={canManageSeeds ? 9 : 8} className="text-center py-10 text-gray-400">
+                    <td colSpan={9} className="text-center py-10 text-gray-400">
                       <p>{t("no_seeds_found")}</p>
                       {search && (
                         <button type="button" onClick={() => { setSearch(''); resetPage(); }} className="mt-2 text-xs font-semibold text-primary-600 hover:underline">
@@ -494,45 +665,66 @@ export default function SeedsInventoryView() {
                   </tr>
                 )
                   : paginateArray(sortedSeeds, page, pageSize).items.map((s: any) => (
-                    <tr key={s.id}>
-                      <td>
-                        <div className="flex items-center gap-3">
-                          <SeedThumb src={s.image_url} name={s.name} />
-                          <div>
-                            <p className="font-semibold text-gray-800">{s.name}</p>
-                            {s.crop_type && <p className="text-[11px] text-gray-400">{s.crop_type}</p>}
+                    <tr key={s.id} className="hover:bg-gray-50/70 transition-colors">
+                      <td className="px-4 py-3 align-middle max-w-[280px]">
+                        <button
+                          type="button"
+                          onClick={() => setDetailSeed(s)}
+                          className="flex items-center gap-3 min-w-0 w-full text-left group"
+                        >
+                          <SeedThumb key={s.image_url || 'no-img'} src={s.image_url} name={s.name} />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-gray-800 truncate group-hover:text-primary-700" title={s.name}>
+                              {s.name}
+                            </p>
+                            {s.crop_type && (
+                              <p className="text-[11px] text-gray-400 truncate">{s.crop_type}</p>
+                            )}
+                            {s.description && (
+                              <p className="text-[11px] text-gray-400 truncate" title={s.description}>
+                                {s.description}
+                              </p>
+                            )}
                           </div>
+                        </button>
+                      </td>
+                      <td className="px-3 py-3 align-middle text-sm text-gray-700 whitespace-nowrap">{s.variety || '-'}</td>
+                      <td className="px-3 py-3 align-middle text-right font-bold text-agro-green tabular-nums whitespace-nowrap">
+                        ₹{Number(s.price_per_kg || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                      </td>
+                      <td className="px-3 py-3 align-middle whitespace-nowrap">{renderCompactGrades(s)}</td>
+                      <td className="px-3 py-3 align-middle text-right tabular-nums whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <span className={s.stock_kg < 500 ? 'text-red-500 font-bold' : 'text-gray-800 font-medium'}>
+                            {(s.stock_kg / 100).toLocaleString('en-IN')}
+                          </span>
+                          {s.stock_kg < 500 && <span className="text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded uppercase font-semibold">{t("low")}</span>}
                         </div>
                       </td>
-                      <td>{s.variety || '-'}</td>
-                      <td className="font-bold text-agro-green">₹{s.price_per_kg}</td>
-                      <td>{renderGradeBadges(s)}</td>
-                      <td>
-                        <div className="flex items-center gap-2">
-                          <span className={s.stock_kg < 500 ? 'text-red-500 font-bold' : ''}>{(s.stock_kg / 100).toLocaleString('en-IN')}</span>
-                          {s.stock_kg < 500 && <span className="text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded uppercase">{t("low")}</span>}
-                        </div>
-                      </td>
-                      <td>
+                      <td className="px-3 py-3 align-middle text-right tabular-nums whitespace-nowrap">
                         <span className="font-semibold text-amber-600">{((s.on_hold_kg || 0) / 100).toLocaleString('en-IN')} Qtl</span>
                       </td>
-                      <td>{s.warehouses && s.warehouses.length > 0
-                        ? <div className="flex flex-wrap gap-1">{s.warehouses.map((w: any) => <span key={w.id} className="badge-blue text-[10px]">{w.name}</span>)}</div>
-                        : <span className="text-xs text-gray-400 italic">{t('unassigned', 'Unassigned')}</span>}
+                      <td className="px-3 py-3 align-middle whitespace-nowrap">{renderCompactWarehouses(s)}</td>
+                      <td className="px-3 py-3 align-middle whitespace-nowrap">
+                        <span className={`badge text-[11px] px-2 py-0.5 ${s.is_active ? 'badge-green' : 'badge-gray'}`}>{s.is_active ? t('active') : t('inactive')}</span>
                       </td>
-                      <td><span className={`badge ${s.is_active ? 'badge-green' : 'badge-gray'}`}>{s.is_active ? t('active') : t('inactive')}</span></td>
-                      {canManageSeeds && (
-                        <td>
-                          <div className="flex items-center gap-1.5">
-                            <Tooltip content={t('edit', 'Edit seed')} position="top">
-                              <button type="button" onClick={() => openEdit(s)} aria-label={`Edit ${s.name}`} className="p-1.5 rounded-lg bg-blue-50 text-blue-500 hover:bg-blue-100"><Edit size={14} /></button>
-                            </Tooltip>
-                            <Tooltip content={t('delete', 'Delete seed')} position="top">
-                              <button type="button" onClick={() => setDeleteTarget(s)} aria-label={`Delete ${s.name}`} className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"><Trash2 size={14} /></button>
-                            </Tooltip>
-                          </div>
-                        </td>
-                      )}
+                      <td className="px-4 py-3 align-middle text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <Tooltip content="View details" position="top">
+                            <button type="button" onClick={() => setDetailSeed(s)} aria-label={`View ${s.name}`} className="p-1.5 rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200"><Eye size={14} /></button>
+                          </Tooltip>
+                          {canManageSeeds && (
+                            <>
+                              <Tooltip content={t('edit', 'Edit seed')} position="top">
+                                <button type="button" onClick={() => openEdit(s)} aria-label={`Edit ${s.name}`} className="p-1.5 rounded-lg bg-blue-50 text-blue-500 hover:bg-blue-100"><Edit size={14} /></button>
+                              </Tooltip>
+                              <Tooltip content={t('delete', 'Delete seed')} position="top">
+                                <button type="button" onClick={() => setDeleteTarget(s)} aria-label={`Delete ${s.name}`} className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"><Trash2 size={14} /></button>
+                              </Tooltip>
+                            </>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   ))
               }
@@ -556,42 +748,67 @@ export default function SeedsInventoryView() {
 
       {showModal && (
         <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...overlayProps}>
-          <div {...contentProps} className="modal-content w-full mx-3 max-h-[90vh] overflow-y-auto focus:outline-none">
-            <div className="modal-header">
+          <div {...contentProps} className="modal-content max-w-2xl w-full mx-3 max-h-[90vh] flex flex-col overflow-hidden focus:outline-none">
+            <div className="modal-header shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center"><Package size={20} className="text-primary-600" /></div>
                 <div><h3 className="font-bold text-gray-800">{form.id ? t('edit_seed') : t('add_new_seed')}</h3></div>
               </div>
               <button type="button" onClick={closeSeedModal} aria-label="Close seed modal" className="btn-icon"><X size={18} /></button>
             </div>
-            <form id="seed-form" onSubmit={handleSubmit} noValidate className="modal-body space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <form id="seed-form" onSubmit={handleSubmit} noValidate className="modal-body flex-1 overflow-y-auto space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
                 <div>
-                  <label className="label">{t("seed_name")} *</label>
-                  <input value={form.name} onChange={e => { setForm(f => ({ ...f, name: e.target.value })); setFieldErrors(prev => ({ ...prev, name: null })); }} onBlur={() => setFieldErrors(prev => ({ ...prev, name: validators.seedName((form.name || '').trim()) }))} className={`input-field ${fieldErrors.name ? 'border-red-400 ring-1 ring-red-200' : ''}`} placeholder="e.g. Sona Masoori BPT-5204" required />
+                  <label className="label" htmlFor="seed-name-input">{t("seed_name")} *</label>
+                  <input
+                    id="seed-name-input"
+                    value={form.name}
+                    onChange={e => { setForm(f => ({ ...f, name: e.target.value })); setFieldErrors(prev => ({ ...prev, name: null })); }}
+                    onBlur={() => setFieldErrors(prev => ({ ...prev, name: validators.seedName((form.name || '').trim()) }))}
+                    className={`input-field min-h-[42px] py-2 leading-normal ${fieldErrors.name ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    placeholder="e.g. Sona Masoori BPT-5204"
+                    required
+                  />
                   <FieldError error={fieldErrors.name} />
                 </div>
                 <div>
-                  <label className="label">{t("variety")}</label>
-                  <input value={form.variety} onChange={e => setForm(f => ({ ...f, variety: e.target.value }))} className="input-field" placeholder="e.g. Hybrid / BPT-5204" />
+                  <label className="label" htmlFor="seed-variety-select">{t("variety")}</label>
+                  <select
+                    id="seed-variety-select"
+                    value={form.variety}
+                    onChange={e => setForm(f => ({ ...f, variety: e.target.value }))}
+                    className="input-field min-h-[42px] py-2 leading-normal"
+                  >
+                    <option value="">-- Select Variety --</option>
+                    {form.variety && !VARIETY_OPTIONS.includes(form.variety) && (
+                      <option value={form.variety}>{form.variety}</option>
+                    )}
+                    {VARIETY_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
+                  </select>
                 </div>
                 <div>
-                  <label className="label">Crop Type</label>
-                  <select value={form.crop_type} onChange={e => setForm(f => ({ ...f, crop_type: e.target.value }))} className="input-field">
+                  <label className="label" htmlFor="seed-crop-select">Crop Type</label>
+                  <select
+                    id="seed-crop-select"
+                    value={form.crop_type}
+                    onChange={e => setForm(f => ({ ...f, crop_type: e.target.value }))}
+                    className="input-field min-h-[42px] py-2 leading-normal"
+                  >
                     <option value="">-- Optional Crop Category --</option>
                     {CROP_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="label">
+                  <label className="label" htmlFor="seed-price-input">
                     Base Price/kg (₹) *
                   </label>
                   <input
+                    id="seed-price-input"
                     type="number"
                     value={form.price_per_kg}
                     onChange={e => { setForm(f => ({ ...f, price_per_kg: e.target.value })); setFieldErrors(prev => ({ ...prev, price_per_kg: null })); }}
                     onBlur={() => setFieldErrors(prev => ({ ...prev, price_per_kg: validators.positiveNumber(form.price_per_kg, null, 'Price per kg') }))}
-                    className={`input-field ${fieldErrors.price_per_kg ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    className={`input-field min-h-[42px] py-2 leading-normal ${fieldErrors.price_per_kg ? 'border-red-400 ring-1 ring-red-200' : ''}`}
                     step="0.5"
                     min="1"
                     required
@@ -599,34 +816,106 @@ export default function SeedsInventoryView() {
                   <FieldError error={fieldErrors.price_per_kg} />
                 </div>
                 <div>
-                  <label className="label">{t("stock_qtl", "Stock (Quintals)")} *</label>
-                  <input type="number" value={form.stock_kg} onChange={e => { setForm(f => ({ ...f, stock_kg: e.target.value })); setFieldErrors(prev => ({ ...prev, stock_kg: null })); }} onBlur={() => { const s = parseFloat(form.stock_kg as any); setFieldErrors(prev => ({ ...prev, stock_kg: isNaN(s) || s < 0 ? 'Stock quantity must be 0 or greater' : null })); }} className={`input-field ${fieldErrors.stock_kg ? 'border-red-400 ring-1 ring-red-200' : ''}`} step="0.1" min="0" required />
+                  <label className="label" htmlFor="seed-stock-input">{t("stock_qtl", "Stock (Qtl)")} *</label>
+                  <input
+                    id="seed-stock-input"
+                    type="number"
+                    value={form.stock_kg}
+                    onChange={e => { setForm(f => ({ ...f, stock_kg: e.target.value })); setFieldErrors(prev => ({ ...prev, stock_kg: null })); }}
+                    onBlur={() => { const s = parseFloat(form.stock_kg as any); setFieldErrors(prev => ({ ...prev, stock_kg: isNaN(s) || s < 0 ? 'Stock quantity must be 0 or greater' : null })); }}
+                    className={`input-field min-h-[42px] py-2 leading-normal ${fieldErrors.stock_kg ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    step="0.1"
+                    min="0"
+                    required
+                  />
                   <FieldError error={fieldErrors.stock_kg} />
                 </div>
-                <div>
+                <div className="hidden sm:block" aria-hidden="true" />
+                <div className="sm:col-span-2" ref={warehousePickerRef}>
                   <label className="label">{t("warehouse", "Warehouse")}</label>
-                  <div className="border border-gray-200 rounded-xl p-3 max-h-36 overflow-y-auto space-y-2">
-                    {warehouses.length === 0
-                      ? <p className="text-xs text-gray-400">{t('no_warehouses', 'No warehouses available')}</p>
-                      : warehouses.map((w: any) => (
-                        <label key={w.id} className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={form.warehouse_ids.includes(w.id)}
-                            onChange={e => setForm(f => ({
-                              ...f,
-                              warehouse_ids: e.target.checked
-                                ? [...f.warehouse_ids, w.id]
-                                : f.warehouse_ids.filter(id => id !== w.id)
-                            }))}
-                            className="w-4 h-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                          />
-                          <span className="text-sm text-gray-700">{w.name}</span>
-                        </label>
-                      ))
-                    }
+                  <div className="relative">
+                    {(() => {
+                      const selectedList = warehouses.filter((w: any) => form.warehouse_ids.includes(w.id));
+                      const triggerText =
+                        selectedList.length === 0
+                          ? 'Select warehouses...'
+                          : selectedList.length === 1
+                          ? selectedList[0].name
+                          : `${selectedList.length} warehouses selected`;
+                      const filteredWarehouses = warehouses.filter((w: any) =>
+                        (w.name || '').toLowerCase().includes(warehouseSearch.trim().toLowerCase())
+                      );
+                      return (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setWarehouseSearch('');
+                              setWarehousePickerOpen((v) => !v);
+                            }}
+                            aria-expanded={warehousePickerOpen}
+                            aria-haspopup="listbox"
+                            aria-label="Select warehouses"
+                            className="input-field h-10 w-full flex items-center justify-between gap-2 text-left"
+                          >
+                            <span className={`truncate ${selectedList.length === 0 ? 'text-gray-400' : 'text-gray-800 font-medium'}`}>
+                              {triggerText}
+                            </span>
+                            <ChevronDown size={16} className={`text-gray-400 shrink-0 transition-transform ${warehousePickerOpen ? 'rotate-180' : ''}`} />
+                          </button>
+
+                          {warehousePickerOpen && (
+                            <div className="mt-1.5 rounded-xl border border-gray-200 bg-white shadow-lg overflow-hidden z-20">
+                              <div className="p-2 border-b border-gray-100 bg-gray-50/70">
+                                <div className="relative">
+                                  <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                                  <input
+                                    type="text"
+                                    value={warehouseSearch}
+                                    onChange={(e) => setWarehouseSearch(e.target.value)}
+                                    placeholder="Search warehouses..."
+                                    aria-label="Search warehouses"
+                                    className="input-field h-8 pl-8 py-1 text-xs"
+                                  />
+                                </div>
+                              </div>
+                              <div role="listbox" aria-multiselectable="true" className="max-h-48 overflow-y-auto p-1.5 space-y-0.5">
+                                {filteredWarehouses.length === 0 ? (
+                                  <p className="text-xs text-gray-400 text-center py-3">
+                                    {warehouses.length === 0 ? t('no_warehouses', 'No warehouses available') : 'No matching warehouses'}
+                                  </p>
+                                ) : (
+                                  filteredWarehouses.map((w: any) => {
+                                    const checked = form.warehouse_ids.includes(w.id);
+                                    return (
+                                      <label
+                                        key={w.id}
+                                        className="flex items-start gap-2.5 px-2.5 py-2 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors"
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          onChange={e => setForm(f => ({
+                                            ...f,
+                                            warehouse_ids: e.target.checked
+                                              ? [...f.warehouse_ids, w.id]
+                                              : f.warehouse_ids.filter(id => id !== w.id)
+                                          }))}
+                                          className="w-4 h-4 mt-0.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500 shrink-0"
+                                        />
+                                        <span className="text-sm text-gray-700 leading-snug break-words">{w.name}</span>
+                                      </label>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
-                  <p className="text-xs text-gray-400 mt-1">{t('seed_warehouse_hint', 'Where this seed batch is physically stocked.')}</p>
+                  <p className="text-xs text-gray-400 mt-1.5">{t('seed_warehouse_hint', 'Where this seed batch is physically stocked.')}</p>
                 </div>
               </div>
 
@@ -733,18 +1022,32 @@ export default function SeedsInventoryView() {
                   </div>
                 )}
 
-                {activePreviewSrc ? (
+                {(activePreviewSrc || (form.image_url && previewError)) ? (
                   <div className="relative rounded-xl border border-gray-200 overflow-hidden bg-gray-50">
-                    <img
-                      src={activePreviewSrc}
-                      alt="Seed preview"
-                      onError={() => {
-                        if (form.image_url && !previewError) {
-                          setPreviewError(true);
-                        }
-                      }}
-                      className="h-36 w-full object-cover"
-                    />
+                    {activePreviewSrc ? (
+                      <img
+                        src={activePreviewSrc}
+                        alt="Seed preview"
+                        onError={async () => {
+                          if (localPreview && localPreview.startsWith('data:') && form.image_url !== localPreview) {
+                            const compact = await compressDataUrl(localPreview);
+                            setForm((f) => ({ ...f, image_url: compact }));
+                            setLocalPreview(compact);
+                            setPreviewError(false);
+                            return;
+                          }
+                          if (form.image_url && !previewError) {
+                            setPreviewError(true);
+                          }
+                        }}
+                        className="h-36 w-full object-cover"
+                      />
+                    ) : (
+                      <div className="h-28 w-full flex flex-col items-center justify-center gap-1.5 text-gray-400 bg-gray-50">
+                        <Package size={24} className="text-primary-400" />
+                        <span className="text-xs font-medium text-gray-500">Saved image URL could not be loaded — upload a new photo</span>
+                      </div>
+                    )}
                     <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white/95 border-t border-gray-100 text-xs">
                       <div className="flex items-center gap-2 min-w-0">
                         {uploadingImage ? (
@@ -806,9 +1109,9 @@ export default function SeedsInventoryView() {
                 <span className="text-sm text-gray-700">{t("active_visible_to_farmers")}</span>
               </label>
             </form>
-            <div className="modal-footer">
-              <button type="button" onClick={closeSeedModal} className="btn-ghost">{t("cancel")}</button>
-              <button type="submit" form="seed-form" disabled={saving || uploadingImage || isUnchanged} className="btn-primary flex items-center gap-2">
+            <div className="modal-footer shrink-0 flex items-center justify-end gap-3">
+              <button type="button" onClick={closeSeedModal} className="btn-ghost h-10 px-4">{t("cancel")}</button>
+              <button type="submit" form="seed-form" disabled={saving || uploadingImage || isUnchanged} className="btn-primary h-10 px-5 flex items-center gap-2">
                 {saving ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <CheckCircle size={16} />}
                 {saving ? t('saving') : t('save_seed')}
               </button>
@@ -836,6 +1139,191 @@ export default function SeedsInventoryView() {
         onConfirm={handleDelete}
         onCancel={() => !deleting && setDeleteTarget(null)}
       />
+
+      {/* Warehouses Popover (Desktop) & Sheet (Mobile) */}
+      {warehousePopover && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 sm:bg-transparent flex items-end sm:block"
+          onClick={() => setWarehousePopover(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Warehouses for ${warehousePopover.seedName}`}
+            onClick={(e) => e.stopPropagation()}
+            style={
+              warehousePopover.anchorRect && typeof window !== 'undefined' && window.innerWidth >= 640
+                ? {
+                    position: 'fixed',
+                    top: Math.min(warehousePopover.anchorRect.bottom + 6, window.innerHeight - 280),
+                    left: Math.min(Math.max(16, warehousePopover.anchorRect.left - 80), window.innerWidth - 300),
+                  }
+                : undefined
+            }
+            className="w-full sm:w-72 bg-white rounded-t-2xl sm:rounded-xl border border-gray-200 shadow-xl overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2 bg-gray-50">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-gray-900 truncate">
+                  Warehouses ({warehousePopover.warehouses.length})
+                </p>
+                <p className="text-[11px] text-gray-500 truncate">{warehousePopover.seedName}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWarehousePopover(null)}
+                aria-label="Close warehouses list"
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-200/60"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <ul className="max-h-60 overflow-y-auto divide-y divide-gray-100 p-2 space-y-0.5">
+              {warehousePopover.warehouses.map((w: any) => (
+                <li key={w.id || w.name} className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-gray-800 hover:bg-gray-50">
+                  <WarehouseIcon size={13} className="text-blue-600 shrink-0" />
+                  <span className="break-words">{w.name}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {/* Grades Popover (Desktop) & Sheet (Mobile) */}
+      {gradesPopover && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 sm:bg-transparent flex items-end sm:block"
+          onClick={() => setGradesPopover(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Grade prices for ${gradesPopover.seedName}`}
+            onClick={(e) => e.stopPropagation()}
+            style={
+              gradesPopover.anchorRect && typeof window !== 'undefined' && window.innerWidth >= 640
+                ? {
+                    position: 'fixed',
+                    top: Math.min(gradesPopover.anchorRect.bottom + 6, window.innerHeight - 220),
+                    left: Math.min(Math.max(16, gradesPopover.anchorRect.left - 40), window.innerWidth - 260),
+                  }
+                : undefined
+            }
+            className="w-full sm:w-60 bg-white rounded-t-2xl sm:rounded-xl border border-gray-200 shadow-xl overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2 bg-gray-50">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-gray-900">Grade Prices</p>
+                <p className="text-[11px] text-gray-500 truncate">{gradesPopover.seedName}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGradesPopover(null)}
+                aria-label="Close grade prices"
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-200/60"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="p-3 space-y-2">
+              {gradesPopover.entries.map((g) => (
+                <div key={g.key} className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-100 text-xs">
+                  <span className="font-semibold text-emerald-900">Grade {g.key}</span>
+                  <span className="font-bold text-emerald-700 tabular-nums">₹{g.price.toLocaleString('en-IN')}/kg</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Seed Details Modal */}
+      {detailSeed && (
+        <div
+          className="modal-overlay items-start pt-4 sm:items-center sm:pt-0"
+          onClick={() => setDetailSeed(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Details for ${detailSeed.name}`}
+            onClick={(e) => e.stopPropagation()}
+            className="modal-content max-w-lg w-full mx-3 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="modal-header">
+              <div className="flex items-center gap-3 min-w-0">
+                <SeedThumb src={detailSeed.image_url} name={detailSeed.name} />
+                <div className="min-w-0">
+                  <h3 className="modal-title truncate">{detailSeed.name}</h3>
+                  <p className="text-xs text-gray-500 truncate">
+                    {detailSeed.variety || '-'}{detailSeed.crop_type ? ` · ${detailSeed.crop_type}` : ''}
+                  </p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setDetailSeed(null)} aria-label="Close seed details" className="btn-icon">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-gray-50">
+                  <p className="text-gray-400 font-semibold uppercase">Base Price</p>
+                  <p className="text-sm font-bold text-agro-green mt-0.5 tabular-nums">₹{detailSeed.price_per_kg}/kg</p>
+                </div>
+                <div className="p-3 rounded-xl bg-gray-50">
+                  <p className="text-gray-400 font-semibold uppercase">Stock</p>
+                  <p className="text-sm font-bold text-gray-800 mt-0.5 tabular-nums">{(detailSeed.stock_kg / 100).toLocaleString('en-IN')} Qtl</p>
+                </div>
+                <div className="p-3 rounded-xl bg-gray-50">
+                  <p className="text-gray-400 font-semibold uppercase">On Hold</p>
+                  <p className="text-sm font-bold text-amber-600 mt-0.5 tabular-nums">{((detailSeed.on_hold_kg || 0) / 100).toLocaleString('en-IN')} Qtl</p>
+                </div>
+              </div>
+
+              {detailSeed.description && (
+                <div>
+                  <p className="text-xs font-bold uppercase text-gray-400 mb-1">Description</p>
+                  <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">{detailSeed.description}</p>
+                </div>
+              )}
+
+              <div>
+                <p className="text-xs font-bold uppercase text-gray-400 mb-1.5">Grades</p>
+                {getGradeEntries(detailSeed).length === 0 ? (
+                  <p className="text-xs text-gray-400">Standard pricing only</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {getGradeEntries(detailSeed).map((g) => (
+                      <span key={g.key} className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold tabular-nums">
+                        Grade {g.key}: ₹{g.price}/kg
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <p className="text-xs font-bold uppercase text-gray-400 mb-1.5">
+                  Warehouses ({Array.isArray(detailSeed.warehouses) ? detailSeed.warehouses.length : 0})
+                </p>
+                {Array.isArray(detailSeed.warehouses) && detailSeed.warehouses.length > 0 ? (
+                  <div className="max-h-40 overflow-y-auto flex flex-wrap gap-1.5">
+                    {detailSeed.warehouses.map((w: any) => (
+                      <span key={w.id || w.name} className="badge-blue text-xs">{w.name}</span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-gray-400 italic">Unassigned</p>
+                )}
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" onClick={() => setDetailSeed(null)} className="btn-ghost">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
