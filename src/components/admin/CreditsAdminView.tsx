@@ -346,10 +346,10 @@ export default function CreditsAdminView() {
           {['all', 'credit', 'debit'].map(s => (
             <button
               key={s}
-              className={`tab-btn capitalize ${filter === s ? 'active' : ''}`}
+              className={`tab-btn ${filter === s ? 'active' : ''}`}
               onClick={() => { setFilter(s); resetPage(); }}
             >
-              {s}
+              {t(s)}
             </button>
           ))}
         </div>
@@ -653,7 +653,7 @@ export default function CreditsAdminView() {
                   <FileText size={20} className="text-primary-600" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-gray-900">Invoice Receipt</h3>
+                  <h3 className="font-bold text-gray-900">{t('invoice_receipt')}</h3>
                   <p className="text-xs text-gray-500">{getInvoiceNumber(receiptTx)}</p>
                 </div>
               </div>
@@ -724,7 +724,7 @@ export default function CreditsAdminView() {
                 onClick={() => setPreviewInvoiceTx(receiptTx)}
                 className="px-3.5 py-2 rounded-xl border border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100 text-sm font-semibold inline-flex items-center gap-1.5 transition-colors"
               >
-                <Eye size={15} /> Preview
+                <Eye size={15} /> {t('preview')}
               </button>
               <div className="flex items-center gap-2">
                 <button
@@ -732,7 +732,7 @@ export default function CreditsAdminView() {
                   onClick={() => handleDownloadReceipt(receiptTx)}
                   className="btn-primary text-sm inline-flex items-center gap-1.5"
                 >
-                  <Download size={15} /> Download Receipt
+                  <Download size={15} /> {t('download_receipt')}
                 </button>
               </div>
             </div>

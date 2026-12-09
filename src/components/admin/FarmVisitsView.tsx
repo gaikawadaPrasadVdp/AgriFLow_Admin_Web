@@ -631,14 +631,14 @@ export default function FarmVisitsView() {
         </div>
         {(isSuperAdmin || user?.role === 'manager' || user?.role === 'admin') && (
           <button type="button" onClick={openAddModal} className="btn-primary flex items-center gap-2 py-2 shrink-0">
-            <Plus size={16} /> Schedule Visit
+            <Plus size={16} /> {t('schedule_visit')}
           </button>
         )}
       </div>
 
       <div className="mb-4 text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl inline-flex items-center gap-2">
         <Bell size={13} className="text-amber-600 shrink-0" />
-        <span>Farmers get notified <strong>2 days</strong> before each visit</span>
+        <span>{t('farmers_notified_2_days')}</span>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 mb-5">
@@ -647,16 +647,16 @@ export default function FarmVisitsView() {
           <input
             value={search}
             onChange={e => { setSearch(e.target.value); resetPage(); }}
-            placeholder="Search by farmer, crop or phone…"
+            placeholder={t('search_visits_placeholder')}
             className="input-field pl-10"
           />
         </div>
         <div className="tab-nav scroll-snap-x mb-0 flex-shrink-0">
           {[
-            { key: 'all', label: 'All' },
-            { key: 'scheduled', label: 'Scheduled' },
-            { key: 'pending_review', label: 'Pending Review' },
-            { key: 'completed', label: 'Completed' },
+            { key: 'all', label: t('all') },
+            { key: 'scheduled', label: t('scheduled') },
+            { key: 'pending_review', label: t('pending_review') },
+            { key: 'completed', label: t('completed') },
           ].map(({ key, label }) => (
             <button
               key={key}
@@ -703,7 +703,7 @@ export default function FarmVisitsView() {
             )}
           </div>
           <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold whitespace-nowrap">
-            Total Acres: {totalDisplayedAcres.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ac
+            {t('total_acres')}: {totalDisplayedAcres.toLocaleString('en-IN', { maximumFractionDigits: 2 })} {t('acres_lower')}
           </div>
         </div>
       </div>
@@ -823,14 +823,14 @@ export default function FarmVisitsView() {
                           onClick={() => openRescheduleModal(v)}
                           className="text-xs bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 px-2.5 py-1.5 rounded-lg font-semibold transition-colors"
                         >
-                          Reschedule
+                          {t('reschedule')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setDetailVisit(v)}
                           className="text-xs bg-emerald-600 text-white hover:bg-emerald-700 px-2.5 py-1.5 rounded-lg font-semibold transition-colors"
                         >
-                          Complete
+                          {t('complete')}
                         </button>
                       </>
                     )}
@@ -839,7 +839,7 @@ export default function FarmVisitsView() {
                       onClick={() => setDetailVisit(v)}
                       className="text-xs bg-primary-600 text-white hover:bg-primary-700 px-2.5 py-1.5 rounded-lg font-semibold transition-colors"
                     >
-                      View Details
+                      {t('view_details')}
                     </button>
                   </div>
                 </div>

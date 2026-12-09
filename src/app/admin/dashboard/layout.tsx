@@ -19,7 +19,7 @@ import { BRAND_NAME } from '@/utils/brandLogo';
 const LANGUAGES = [
   { code: 'en', label: 'English', flag: '🇬🇧' },
   { code: 'te', label: 'తెలుగు', flag: '🇮🇳' },
-  { code: 'hi', label: 'हिंदी', flag: '🇮🇳' },
+  { code: 'hi', label: 'हिन्दी', flag: '🇮🇳' },
 ];
 
 export default function SuperAdminDashboardLayout({
@@ -87,37 +87,37 @@ export default function SuperAdminDashboardLayout({
 
   const navItems = [
     // Overview
-    { type: 'header', label: 'Overview' },
-    { to: '/admin/dashboard', icon: <LayoutDashboard size={18} />, label: 'Dashboard', end: true },
+    { type: 'header', label: t('overview', 'Overview') },
+    { to: '/admin/dashboard', icon: <LayoutDashboard size={18} />, label: t('dashboard', 'Dashboard'), end: true },
 
     // Operations
-    { type: 'header', label: 'Operations' },
-    { to: '/admin/dashboard/op/seed-purchases', icon: <ShoppingBag size={18} />, label: 'Seed Purchase' },
-    { to: '/admin/dashboard/op/seeds', icon: <Package size={18} />, label: 'Seeds Inventory' },
-    { to: '/admin/dashboard/op/warehouse', icon: <Warehouse size={18} />, label: 'Warehouse' },
-    { to: '/admin/dashboard/op/booking-slots', icon: <Calendar size={18} />, label: 'Booking Slot' },
-    { to: '/admin/dashboard/op/billing', icon: <Receipt size={18} />, label: 'Billing & Invoices' },
-    { to: '/admin/dashboard/op/visits', icon: <MapPin size={18} />, label: 'Farm Visits' },
-    { to: '/admin/dashboard/op/grain-sales', icon: <Wheat size={18} />, label: 'Grain Sales' },
-    { to: '/admin/dashboard/op/market-rates', icon: <TrendingUp size={18} />, label: 'Market Rates' },
-    { to: '/admin/dashboard/op/reports', icon: <BarChart2 size={18} />, label: 'Reports & Analytics' },
-    { to: '/admin/dashboard/op/event-logs', icon: <FileText size={18} />, label: 'Event Logs' },
+    { type: 'header', label: t('operations', 'Operations') },
+    { to: '/admin/dashboard/op/seed-purchases', icon: <ShoppingBag size={18} />, label: t('seed_purchase', 'Seed Purchase') },
+    { to: '/admin/dashboard/op/seeds', icon: <Package size={18} />, label: t('seeds_inventory', 'Seeds Inventory') },
+    { to: '/admin/dashboard/op/warehouse', icon: <Warehouse size={18} />, label: t('warehouse', 'Warehouse') },
+    { to: '/admin/dashboard/op/booking-slots', icon: <Calendar size={18} />, label: t('booking_slot', 'Booking Slot') },
+    { to: '/admin/dashboard/op/billing', icon: <Receipt size={18} />, label: t('billing_invoices', 'Billing & Invoices') },
+    { to: '/admin/dashboard/op/visits', icon: <MapPin size={18} />, label: t('farm_visits', 'Farm Visits') },
+    { to: '/admin/dashboard/op/grain-sales', icon: <Wheat size={18} />, label: t('grain_sales', 'Grain Sales') },
+    { to: '/admin/dashboard/op/market-rates', icon: <TrendingUp size={18} />, label: t('market_rates', 'Market Rates') },
+    { to: '/admin/dashboard/op/reports', icon: <BarChart2 size={18} />, label: t('reports', 'Reports & Analytics') },
+    { to: '/admin/dashboard/op/event-logs', icon: <FileText size={18} />, label: t('event_logs', 'Event Logs') },
 
     // Administration
-    { type: 'header', label: 'Administration' },
-    { to: '/admin/dashboard/managers', icon: <UserCheck size={18} />, label: 'Managers' },
-    { to: '/admin/dashboard/farmers', icon: <Users size={18} />, label: 'Farmers' },
-    { to: '/admin/dashboard/credits', icon: <CreditCard size={18} />, label: 'Credits' },
+    { type: 'header', label: t('administration', 'Administration') },
+    { to: '/admin/dashboard/managers', icon: <UserCheck size={18} />, label: t('manage_admins', 'Managers') },
+    { to: '/admin/dashboard/farmers', icon: <Users size={18} />, label: t('farmers', 'Farmers') },
+    { to: '/admin/dashboard/credits', icon: <CreditCard size={18} />, label: t('credits', 'Credits') },
 
     // Account
-    { type: 'header', label: 'Account' },
-    { to: '/admin/dashboard/op/profile', icon: <User size={18} />, label: 'My Account' },
-    { to: '/admin/dashboard/op/settings', icon: <Settings size={18} />, label: 'Settings' },
+    { type: 'header', label: t('account', 'Account') },
+    { to: '/admin/dashboard/op/profile', icon: <User size={18} />, label: t('my_account', 'My Account') },
+    { to: '/admin/dashboard/op/settings', icon: <Settings size={18} />, label: t('settings', 'Settings') },
   ];
 
   const changeLang = (code: string) => {
     i18n.changeLanguage(code);
-    if (typeof window !== 'undefined') localStorage.setItem('agro_lang', code);
+    if (typeof window !== 'undefined') localStorage.setItem('agriflow_lang', code);
     setShowLang(false);
   };
 
@@ -245,15 +245,15 @@ export default function SuperAdminDashboardLayout({
           </div>
 
           <div className="flex-1 min-w-0 hidden sm:block">
-            <BreadcrumbBar pathname={pathname} roleLabel="Super Admin" rootHref="/admin/dashboard" />
+            <BreadcrumbBar pathname={pathname} roleLabel={t('role_super_admin')} rootHref="/admin/dashboard" />
           </div>
           <div className="flex items-center gap-2 ml-auto flex-shrink-0">
             <div className="relative">
-              <Tooltip content="Switch language" position="bottom">
+              <Tooltip content={t('switch_language')} position="bottom">
                 <button
                   type="button"
                   onClick={() => setShowLang(v => !v)}
-                  aria-label="Change language"
+                  aria-label={t('switch_language')}
                   aria-expanded={showLang}
                   className="btn-icon flex items-center gap-1"
                 >

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { TrendingUp, X, ChevronDown, ChevronRight, ArrowLeft } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import marketService from '../../services/marketService';
 import { useAuth } from '../../context/AuthContext';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -8,6 +9,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 const GRADES = ['A', 'B', 'C'];
 
 export default function LiveMarketRatesWidget() {
+  const { t } = useTranslation();
   const { user } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [selectedCrop, setSelectedCrop] = useState(null);
@@ -54,7 +56,7 @@ export default function LiveMarketRatesWidget() {
         <div className="mb-4 w-80 bg-white rounded-2xl shadow-2xl border border-gray-100 overflow-hidden transform transition-all duration-300 origin-bottom-right">
           <div className="bg-gradient-to-r from-primary-600 to-green-600 p-4 text-white flex items-center justify-between">
             <div className="flex items-center gap-2 font-bold">
-              <TrendingUp size={18} className="animate-pulse" /> Live Market Rates
+              <TrendingUp size={18} className="animate-pulse" /> {t('live_market_rates')}
             </div>
             <button
               type="button"
@@ -71,7 +73,7 @@ export default function LiveMarketRatesWidget() {
                 <div className="w-6 h-6 border-2 border-primary-200 border-t-primary-600 rounded-full animate-spin"></div>
               </div>
             ) : groupedByCrop.length === 0 ? (
-              <p className="text-center text-sm text-gray-500 py-4">No rates available right now.</p>
+              <p className="text-center text-sm text-gray-500 py-4">{t('no_live_mandi_rates')}</p>
             ) : activeCropEntry ? (
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-200">
@@ -80,7 +82,7 @@ export default function LiveMarketRatesWidget() {
                     onClick={() => setSelectedCrop(null)}
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-700 hover:text-primary-800"
                   >
-                    <ArrowLeft size={14} /> All Crops
+                    <ArrowLeft size={14} /> {t('all_crops')}
                   </button>
                   <span className="font-bold text-gray-800 text-sm truncate">{activeCropEntry.crop}</span>
                 </div>
@@ -89,15 +91,15 @@ export default function LiveMarketRatesWidget() {
                   return (
                     <div key={grade} className="bg-white p-3 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between">
                       <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${grade === 'A' ? 'bg-green-100 text-green-700' : grade === 'B' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-600'}`}>
-                        Grade {grade}
+                        {t('grade_label')} {grade}
                       </span>
                       {rate ? (
                         <div className="text-right tabular-nums">
                           <p className="text-base font-bold text-green-600">₹{rate.price_per_kg}</p>
-                          <p className="text-[10px] text-gray-400">per kg</p>
+                          <p className="text-[10px] text-gray-400">{t('per_kg')}</p>
                         </div>
                       ) : (
-                        <span className="text-xs text-gray-400 italic">Not set</span>
+                        <span className="text-xs text-gray-400 italic">{t('not_set')}</span>
                       )}
                     </div>
                   );
@@ -120,7 +122,7 @@ export default function LiveMarketRatesWidget() {
             )}
           </div>
           <div className="bg-gray-50 p-2 text-center border-t border-gray-100">
-            <p className="text-[10px] text-gray-400 font-medium">Updated in real-time</p>
+            <p className="text-[10px] text-gray-400 font-medium">{t('updated_in_realtime')}</p>
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { Bell, CheckCircle, Info, AlertTriangle, XCircle, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import notificationService from '../../services/notificationService';
@@ -12,6 +13,7 @@ import { apiClient } from '../../lib/api/client';
 import { API_BASE_URL } from '../../lib/api/config';
 
 export default function NotificationCenter() {
+  const { t } = useTranslation();
   const { user } = useAuth();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -218,7 +220,7 @@ export default function NotificationCenter() {
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
+        aria-label={`${t('notifications')}${unreadCount > 0 ? ` (${unreadCount} ${t('unread')})` : ''}`}
         aria-expanded={isOpen}
         className="relative p-2 text-gray-600 hover:bg-gray-100 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
       >
@@ -236,13 +238,13 @@ export default function NotificationCenter() {
       {isOpen && (
         <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-xl shadow-2xl border border-gray-100 z-50 overflow-hidden transform origin-top-right transition-all">
           <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50">
-            <h3 className="font-semibold text-gray-800">Notifications</h3>
+            <h3 className="font-semibold text-gray-800">{t('notifications')}</h3>
             {unreadCount > 0 && (
               <button 
                 onClick={markAllRead}
                 className="text-xs font-medium text-agro-primary hover:text-primary-700 flex items-center gap-1"
               >
-                <Check size={14} /> Mark all read
+                <Check size={14} /> {t('mark_all_read')}
               </button>
             )}
           </div>
