@@ -1,5 +1,6 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { portalEn, portalTe, portalHi } from '../locales/portalTranslations';
 
 const en = {
   translation: {
@@ -978,7 +979,11 @@ const hi = {
 };
 
 i18n.use(initReactI18next).init({
-  resources: { en, te, hi },
+  resources: {
+    en: { translation: { ...en.translation, ...portalEn } },
+    te: { translation: { ...te.translation, ...portalTe } },
+    hi: { translation: { ...hi.translation, ...portalHi } },
+  },
   lng: typeof window !== 'undefined' ? (localStorage.getItem('agriflow_lang') || 'en') : 'en',
   fallbackLng: 'en',
   interpolation: { escapeValue: false },

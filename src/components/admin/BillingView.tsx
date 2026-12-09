@@ -286,8 +286,8 @@ export default function BillingView() {
     <div className="animate-fade-in">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Billing &amp; Invoices</h1>
-          <p className="page-subtitle">Official FastAPI transaction invoices from Seed Purchases, Grain Sale payouts, and Billing records</p>
+          <h1 className="page-title">{t('billing_invoices')}</h1>
+          <p className="page-subtitle">{t('billing_subtitle')}</p>
         </div>
         {canCreateTx && (
           <button
@@ -295,7 +295,7 @@ export default function BillingView() {
             onClick={() => { setTxErrors({}); setShowCreateModal(true); }}
             className="btn-primary flex items-center gap-2"
           >
-            <Plus size={16} /> Log Transaction
+            <Plus size={16} /> {t('log_transaction', 'Log Transaction')}
           </button>
         )}
       </div>
@@ -303,22 +303,22 @@ export default function BillingView() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <div className="glass-card p-5 flex items-center justify-between border-l-4 border-l-blue-500">
           <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase">Seed Receipts</p>
-            <p className="text-2xl font-bold text-gray-800 mt-1">₹{summary.collected.toLocaleString('en-IN')}</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase">{t('seed_receipts')}</p>
+            <p className="text-2xl font-bold text-gray-800 mt-1 tabular-nums">₹{summary.collected.toLocaleString('en-IN')}</p>
           </div>
           <IndianRupee size={22} className="text-blue-500" />
         </div>
         <div className="glass-card p-5 flex items-center justify-between border-l-4 border-l-green-500">
           <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase">Farmer Payouts</p>
-            <p className="text-2xl font-bold text-gray-800 mt-1">₹{summary.paidOut.toLocaleString('en-IN')}</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase">{t('farmer_payouts')}</p>
+            <p className="text-2xl font-bold text-gray-800 mt-1 tabular-nums">₹{summary.paidOut.toLocaleString('en-IN')}</p>
           </div>
           <FileText size={22} className="text-green-500" />
         </div>
         <div className="glass-card p-5 flex items-center justify-between border-l-4 border-l-amber-500">
           <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase">Pending Settlement</p>
-            <p className="text-2xl font-bold text-gray-800 mt-1">{summary.pendingCount}</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase">{t('pending_settlement')}</p>
+            <p className="text-2xl font-bold text-gray-800 mt-1 tabular-nums">{summary.pendingCount}</p>
           </div>
           <CheckCircle size={22} className="text-amber-500" />
         </div>
@@ -328,11 +328,11 @@ export default function BillingView() {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
           <div className="tab-nav mb-0 flex-shrink-0">
             {[
-              { id: 'all', label: 'All' },
-              { id: 'pending', label: 'Pending' },
-              { id: 'completed', label: 'Completed' },
-              { id: 'seed_purchase', label: 'Seed Purchases' },
-              { id: 'grain_sale', label: 'Grain Sales' },
+              { id: 'all', label: t('all') },
+              { id: 'pending', label: t('pending') },
+              { id: 'completed', label: t('completed') },
+              { id: 'seed_purchase', label: t('seed_purchases') },
+              { id: 'grain_sale', label: t('grain_sales') },
             ].map(tab => (
               <button
                 type="button"

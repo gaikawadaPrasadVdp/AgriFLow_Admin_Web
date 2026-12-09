@@ -30,7 +30,7 @@ const MANAGER_RESTRICTED_PREFIXES = [
 const LANGUAGES = [
   { code: 'en', label: 'English', flag: '🇬🇧' },
   { code: 'te', label: 'తెలుగు', flag: '🇮🇳' },
-  { code: 'hi', label: 'हिंदी', flag: '🇮🇳' },
+  { code: 'hi', label: 'हिन्दी', flag: '🇮🇳' },
 ];
 
 export default function ManagerDashboardLayout({
@@ -147,38 +147,38 @@ export default function ManagerDashboardLayout({
     badge?: number;
   }> = [
     // Overview
-    { type: 'header', label: 'Overview' },
-    { to: `${basePath}`, icon: <LayoutDashboard size={18} />, label: 'Dashboard', end: true },
+    { type: 'header', label: t('overview', 'Overview') },
+    { to: `${basePath}`, icon: <LayoutDashboard size={18} />, label: t('dashboard', 'Dashboard'), end: true },
 
     // Operations
-    { type: 'header', label: 'Operations' },
-    { to: `${basePath}/seed-purchases`, icon: <ShoppingBag size={18} />, label: 'Seed Purchase' },
-    { to: `${basePath}/seeds`, icon: <Package size={18} />, label: 'Seeds Inventory' },
-    { to: `${basePath}/warehouse`, icon: <Warehouse size={18} />, label: 'Warehouse' },
-    { to: `${basePath}/booking-slots`, icon: <Calendar size={18} />, label: 'Booking Slot' },
-    { to: `${basePath}/visits`, icon: <MapPin size={18} />, label: 'Farm Visits' },
-    { to: `${basePath}/grain-sales`, icon: <Wheat size={18} />, label: 'Grain Sales' },
-    { to: `${basePath}/market-rates`, icon: <TrendingUp size={18} />, label: 'Market Rates' },
-    { to: `${basePath}/farmers`, icon: <Users size={18} />, label: 'Farmers' },
+    { type: 'header', label: t('operations', 'Operations') },
+    { to: `${basePath}/seed-purchases`, icon: <ShoppingBag size={18} />, label: t('seed_purchase', 'Seed Purchase') },
+    { to: `${basePath}/seeds`, icon: <Package size={18} />, label: t('seeds_inventory', 'Seeds Inventory') },
+    { to: `${basePath}/warehouse`, icon: <Warehouse size={18} />, label: t('warehouse', 'Warehouse') },
+    { to: `${basePath}/booking-slots`, icon: <Calendar size={18} />, label: t('booking_slot', 'Booking Slot') },
+    { to: `${basePath}/visits`, icon: <MapPin size={18} />, label: t('farm_visits', 'Farm Visits') },
+    { to: `${basePath}/grain-sales`, icon: <Wheat size={18} />, label: t('grain_sales', 'Grain Sales') },
+    { to: `${basePath}/market-rates`, icon: <TrendingUp size={18} />, label: t('market_rates', 'Market Rates') },
+    { to: `${basePath}/farmers`, icon: <Users size={18} />, label: t('farmers', 'Farmers') },
 
     // Account
-    { type: 'header', label: 'Account' },
+    { type: 'header', label: t('account', 'Account') },
     {
       to: `${basePath}/notifications`,
       icon: <Bell size={18} />,
-      label: 'Notifications',
+      label: t('notifications', 'Notifications'),
       badge: unreadCount > 0 ? unreadCount : undefined,
     },
-    { to: `${basePath}/profile`, icon: <User size={18} />, label: 'My Account' },
-    { to: `${basePath}/settings`, icon: <Settings size={18} />, label: 'Settings' },
-    { to: `${basePath}/help`, icon: <HelpCircle size={18} />, label: 'Help & Support' },
+    { to: `${basePath}/profile`, icon: <User size={18} />, label: t('my_account', 'My Account') },
+    { to: `${basePath}/settings`, icon: <Settings size={18} />, label: t('settings', 'Settings') },
+    { to: `${basePath}/help`, icon: <HelpCircle size={18} />, label: t('help_support', 'Help & Support') },
   ];
 
   const visibleNavItems = navItems;
 
   const changeLang = (code: string) => {
     i18n.changeLanguage(code);
-    if (typeof window !== 'undefined') localStorage.setItem('agro_lang', code);
+    if (typeof window !== 'undefined') localStorage.setItem('agriflow_lang', code);
     setShowLang(false);
   };
 
@@ -311,7 +311,7 @@ export default function ManagerDashboardLayout({
           </div>
 
           <div className="flex-1 min-w-0 hidden sm:flex items-center gap-2.5">
-            <BreadcrumbBar pathname={pathname} roleLabel="Manager" rootHref="/manager/dashboard" />
+            <BreadcrumbBar pathname={pathname} roleLabel={t('role_manager')} rootHref="/manager/dashboard" />
             {(user as any)?.assigned_region && (
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
                 Region: {(user as any).assigned_region}
@@ -320,11 +320,11 @@ export default function ManagerDashboardLayout({
           </div>
           <div className="flex items-center gap-2 ml-auto flex-shrink-0">
             <div className="relative">
-              <Tooltip content="Switch language" position="bottom">
+              <Tooltip content={t('switch_language')} position="bottom">
                 <button
                   type="button"
                   onClick={() => setShowLang(v => !v)}
-                  aria-label="Change language"
+                  aria-label={t('switch_language')}
                   aria-expanded={showLang}
                   className="btn-icon flex items-center gap-1"
                 >

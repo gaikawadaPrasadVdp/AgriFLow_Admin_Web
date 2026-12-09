@@ -460,7 +460,7 @@ export default function GrainSalesAdminView() {
         <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" {...logOverlayProps}>
           <div className="modal-content w-full mx-3 max-h-[90vh] overflow-y-auto" {...logContentProps}>
             <div className="modal-header">
-              <div className="flex items-center gap-3"><div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center"><Wheat size={20} className="text-amber-600" /></div><div><h3 className="font-bold text-gray-800">Log Received Crop</h3></div></div>
+              <div className="flex items-center gap-3"><div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center"><Wheat size={20} className="text-amber-600" /></div><div><h3 className="font-bold text-gray-800">{t('log_received_crop')}</h3></div></div>
               <button type="button" onClick={() => setShowLogModal(false)} aria-label="Close log crop modal" className="btn-icon"><X size={18} /></button>
             </div>
             <form id="log-crop-form" onSubmit={handleLogCrop} noValidate className="modal-body space-y-4">
@@ -492,7 +492,7 @@ export default function GrainSalesAdminView() {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
                 <div className="flex flex-col">
-                  <label className="label leading-tight mb-1.5">Total Raw Qty (Qtl) *</label>
+                  <label className="label leading-tight mb-1.5">{t('total_raw_qty_qtl')} *</label>
                   <input type="number" step="0.1" min="0.1" value={form.raw_material_kg} onChange={e => {
                     const raw = e.target.value;
                     setForm(f => {
@@ -503,7 +503,7 @@ export default function GrainSalesAdminView() {
                   }} className="input-field min-h-[42px]" placeholder="e.g. 10" required />
                 </div>
                 <div className="flex flex-col">
-                  <label className="label leading-tight mb-1.5">Good Qty (Qtl) *</label>
+                  <label className="label leading-tight mb-1.5">{t('good_qty_qtl')} *</label>
                   <input type="number" step="0.1" min="0" value={form.good_material_kg} onChange={e => {
                     const good = e.target.value;
                     setForm(f => {
@@ -514,7 +514,7 @@ export default function GrainSalesAdminView() {
                   }} className="input-field min-h-[42px]" placeholder="e.g. 9.5" required />
                 </div>
                 <div className="flex flex-col">
-                  <label className="label leading-tight mb-1.5">Wastage (Qtl)</label>
+                  <label className="label leading-tight mb-1.5">{t('wastage_qtl')}</label>
                   <input type="number" step="0.1" min="0" value={form.wastage_kg} onChange={e => setForm(f => ({ ...f, wastage_kg: e.target.value }))} className="input-field min-h-[42px]" placeholder="e.g. 0.5" />
                 </div>
               </div>
@@ -647,7 +647,7 @@ export default function GrainSalesAdminView() {
                     </div>
                   )}
                   <div className="pt-1 border-t border-primary-200/60">
-                    <label className="label text-xs mb-1">Payout Amount (₹) — Editable</label>
+                    <label className="label text-xs mb-1">{t('payout_amount_editable')}</label>
                     <input
                       type="number"
                       step="1"

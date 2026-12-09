@@ -10,12 +10,12 @@ import { useAuth } from '@/context/AuthContext';
 
 const LANGUAGES = [
   { code: 'en', label: 'English' },
-  { code: 'te', label: 'తెలుగు (Telugu)' },
-  { code: 'hi', label: 'हिंदी (Hindi)' },
+  { code: 'te', label: 'తెలుగు' },
+  { code: 'hi', label: 'हिन्दी' },
 ];
 
 export default function SettingsView() {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const [smsEnabled, setSmsEnabled] = useState(false);
   const [smsAvailable, setSmsAvailable] = useState(false);
@@ -77,9 +77,9 @@ export default function SettingsView() {
   const handleLanguageChange = (code: string) => {
     i18n.changeLanguage(code);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('agro_lang', code);
+      localStorage.setItem('agriflow_lang', code);
     }
-    toast.success('Language preference updated');
+    toast.success(t('language_preference_updated'));
   };
 
   return (

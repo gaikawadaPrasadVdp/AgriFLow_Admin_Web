@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useDelayedLoading } from '@/hooks/useDelayedLoading';
 
 export interface PaginationBarProps {
@@ -25,6 +26,7 @@ export function PaginationBar({
   isFetching = false,
   pageSizeOptions = [10, 20, 50, 100],
 }: PaginationBarProps) {
+  const { t } = useTranslation();
   const showUpdating = useDelayedLoading(isFetching, 300);
 
   if (total <= 0) return null;
@@ -53,18 +55,19 @@ export function PaginationBar({
     >
       <div className="flex items-center gap-3 flex-wrap">
         <span>
-          Showing <strong className="text-gray-800">{start}–{end}</strong> of{' '}
-          <strong className="text-gray-800">{total}</strong>
+          {t('showing_prefix', 'Showing')}{' '}
+          <strong className="text-gray-800">{start}–{end}</strong>{' '}
+          {t('of', 'of')} <strong className="text-gray-800">{total}</strong>
         </span>
         {showUpdating && (
           <span className="inline-flex items-center gap-1.5 text-primary-600 font-medium animate-fadeIn">
             <span className="w-3 h-3 border-2 border-primary-300 border-t-primary-600 rounded-full animate-spin" />
-            Updating…
+            {t('updating', 'Updating…')}
           </span>
         )}
         {onPageSizeChange && (
           <label className="inline-flex items-center gap-1.5">
-            <span className="text-gray-500">Rows:</span>
+            <span className="text-gray-500">{t('per_page', 'Rows')}:</span>
             <select
               aria-label="Rows per page"
               value={pageSize}

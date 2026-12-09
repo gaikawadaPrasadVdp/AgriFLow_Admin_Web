@@ -3,33 +3,34 @@
 import React from 'react';
 import Link from 'next/link';
 import { ChevronRight, Home } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
-const SEGMENT_LABELS: Record<string, string> = {
-  admin: 'Super Admin',
-  manager: 'Manager Portal',
-  dashboard: 'Dashboard',
-  op: 'Operations',
-  managers: 'Manage Admins',
-  farmers: 'Farmers',
-  credits: 'Credits & Ledger',
-  cache: 'Cache Management',
-  'bank-requests': 'Bank Requests',
-  crops: 'Crops & Cycles',
-  seeds: 'Seeds Inventory',
-  'seed-purchases': 'Seed Purchases',
-  warehouse: 'Warehouses',
-  'booking-slots': 'Booking Slots',
-  billing: 'Billing & Invoices',
-  visits: 'Farm Visits',
-  reports: 'Reports & Analytics',
-  'market-rates': 'Market Rates',
-  'grain-sales': 'Grain Sales',
-  procurement: 'Grain Procurement',
-  'event-logs': 'Event Logs',
-  profile: 'Profile & Security',
-  settings: 'Settings',
-  notifications: 'Notifications',
-  help: 'Help & Support',
+const SEGMENT_MAP: Record<string, { key: string; fallback: string }> = {
+  admin: { key: 'breadcrumb_super_admin', fallback: 'Super Admin' },
+  manager: { key: 'breadcrumb_manager_portal', fallback: 'Manager Portal' },
+  dashboard: { key: 'dashboard', fallback: 'Dashboard' },
+  op: { key: 'breadcrumb_operations', fallback: 'Operations' },
+  managers: { key: 'breadcrumb_manage_admins', fallback: 'Manage Admins' },
+  farmers: { key: 'farmers', fallback: 'Farmers' },
+  credits: { key: 'credits', fallback: 'Credits & Ledger' },
+  cache: { key: 'cache_management', fallback: 'Cache Management' },
+  'bank-requests': { key: 'bank_requests', fallback: 'Bank Requests' },
+  crops: { key: 'crops_cycles', fallback: 'Crops & Cycles' },
+  seeds: { key: 'seeds_inventory', fallback: 'Seeds Inventory' },
+  'seed-purchases': { key: 'seed_purchases', fallback: 'Seed Purchases' },
+  warehouse: { key: 'warehouse', fallback: 'Warehouses' },
+  'booking-slots': { key: 'booking_slot', fallback: 'Booking Slots' },
+  billing: { key: 'billing_invoices', fallback: 'Billing & Invoices' },
+  visits: { key: 'farm_visits', fallback: 'Farm Visits' },
+  reports: { key: 'reports', fallback: 'Reports & Analytics' },
+  'market-rates': { key: 'market_rates', fallback: 'Market Rates' },
+  'grain-sales': { key: 'grain_sales', fallback: 'Grain Sales' },
+  procurement: { key: 'grain_procurement', fallback: 'Grain Procurement' },
+  'event-logs': { key: 'event_logs', fallback: 'Event Logs' },
+  profile: { key: 'breadcrumb_profile', fallback: 'Profile & Security' },
+  settings: { key: 'settings', fallback: 'Settings' },
+  notifications: { key: 'notifications', fallback: 'Notifications' },
+  help: { key: 'breadcrumb_help', fallback: 'Help & Support' },
 };
 
 export interface BreadcrumbBarProps {
@@ -38,26 +39,24 @@ export interface BreadcrumbBarProps {
   rootHref: string;
 }
 
-/**
- * Jakob's Law + Recognition breadcrumb trail inside dashboard headers.
- */
 export function BreadcrumbBar({ pathname, roleLabel, rootHref }: BreadcrumbBarProps) {
+  const { t } = useTranslation();
   const clean = (pathname || '').split('?')[0];
   const segments = clean.split('/').filter(Boolean);
 
-  // Skip outer `admin`/`manager` + `dashboard` boilerplate when deeper, keeping crisp crumb chain
   const trail: { href: string; label: string; current: boolean }[] = [
     { href: rootHref, label: roleLabel, current: clean === rootHref },
   ];
 
   const isOp = segments[0] === 'admin' && segments[1] === 'dashboard' && segments[2] === 'op';
-  const startIdx = isOp ? 2 : 2; // ['admin','dashboard',...] or ['manager','dashboard',...]
+  const startIdx = isOp ? 2 : 2;
 
   let accPath = `/${segments.slice(0, 2).join('/')}`;
   for (let i = startIdx; i < segments.length; i++) {
     const seg = segments[i];
     accPath += `/${seg}`;
-    const label = SEGMENT_LABELS[seg] || seg.replace(/-/g, ' ');
+    const entry = SEGMENT_MAP[seg];
+    const label = entry ? t(entry.key, entry.fallback) : seg.replace(/-/g, ' ');
     trail.push({
       href: accPath,
       label,
@@ -70,7 +69,7 @@ export function BreadcrumbBar({ pathname, roleLabel, rootHref }: BreadcrumbBarPr
       <Link
         href={rootHref}
         className="text-gray-400 hover:text-primary-700 transition-colors p-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 shrink-0"
-        aria-label="Dashboard home"
+        aria-label={t('dashboard')}
       >
         <Home size={14} />
       </Link>
