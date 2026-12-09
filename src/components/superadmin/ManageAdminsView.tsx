@@ -89,6 +89,26 @@ export default function ManageAdminsView() {
     
     setSaving(true);
     try {
+      if (!form.id) {
+        const normalizePhone = (p?: string) => String(p || '').replace(/\D/g, '').slice(-10);
+        const targetPhone = normalizePhone(form.phone);
+        let phoneExists = managers.some((m: any) => normalizePhone(m.phone) === targetPhone);
+        if (!phoneExists && targetPhone) {
+          const [managerCheck, farmerCheck] = await Promise.all([
+            adminService.getManagersPaginated({ search: targetPhone, page: 1, page_size: 20 }).catch(() => ({ items: [] })),
+            adminService.getFarmersPaginated({ search: targetPhone, page: 1, page_size: 20 }).catch(() => ({ items: [] })),
+          ]);
+          phoneExists =
+            (managerCheck?.items || []).some((m: any) => normalizePhone(m.phone) === targetPhone) ||
+            (farmerCheck?.items || []).some((f: any) => normalizePhone(f.phone) === targetPhone);
+        }
+        if (phoneExists) {
+          setFieldErrors(prev => ({ ...prev, phone: 'This phone number is already registered' }));
+          toast.error('Phone number already exists. Please use a different number.');
+          return;
+        }
+      }
+
       if (form.id) {
         await adminService.updateManager(form.id, { name: form.name, phone: form.phone, email: form.email, status: form.status }, user?.id);
         if (form.password) await adminService.resetManagerPassword(form.id, form.password);
@@ -98,7 +118,13 @@ export default function ManageAdminsView() {
       toast.success(form.id ? 'Manager updated' : 'Manager added');
       setShowModal(false);
       queryClient.invalidateQueries({ queryKey: ['superadmin-managers'] });
-    } catch (err: any) { toast.error(err.message || 'Save failed'); }
+    } catch (err: any) {
+      const msg = err?.message || 'Save failed';
+      if (/already|exist|duplicate|phone|conflict/i.test(msg)) {
+        setFieldErrors(prev => ({ ...prev, phone: msg }));
+      }
+      toast.error(msg);
+    }
     finally { setSaving(false); }
   };
 

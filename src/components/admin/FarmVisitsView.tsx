@@ -31,7 +31,7 @@ function formatVisitStatus(status?: string): string {
   }
 }
 
-function parseVisitContent(visit: any): { notes: string | null; photos: string[] } {
+function parseVisitContent(visit: any): { notes: string | null; photos: string[]; location: string | null } {
   const photos: string[] = [];
   if (visit?.image_url && typeof visit.image_url === 'string') {
     photos.push(visit.image_url.trim());
@@ -46,12 +46,19 @@ function parseVisitContent(visit: any): { notes: string | null; photos: string[]
     }
   }
   rawReport = rawReport.replace(fieldPhotoRegex, '').trim();
+
+  // Extract [Visit Location]: <coords>
+  const locationRegex = /\[Visit Location\]:\s*([^\r\n]+)/i;
+  const locMatch = locationRegex.exec(rawReport);
+  const location = locMatch?.[1]?.trim() || visit?.visit_location || null;
+  rawReport = rawReport.replace(/\[Visit Location\]:\s*[^\r\n]+/gi, '').trim();
+
   if (/^https?:\/\/\S+$/i.test(rawReport)) {
     if (!photos.includes(rawReport)) photos.push(rawReport);
     rawReport = '';
   }
   const notes = rawReport || visit?.notes || visit?.description || null;
-  return { notes, photos };
+  return { notes, photos, location };
 }
 
 function VisitAttachmentCard({
@@ -131,6 +138,7 @@ export default function FarmVisitsView() {
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage } = usePagination(12, 'scheduled_date', 'asc');
   const [selectedPhoto, setSelectedPhoto] = useState<Record<string, string>>({});
   const [selectedPhotoPath, setSelectedPhotoPath] = useState<Record<string, string>>({});
+  const [selectedPhotoLocation, setSelectedPhotoLocation] = useState<Record<string, string>>({});
   const [visitReportText, setVisitReportText] = useState<Record<string, string>>({});
   const [visitAcres, setVisitAcres] = useState<Record<string, string>>({});
   const [visitDiagnosis, setVisitDiagnosis] = useState<Record<string, string>>({});
@@ -141,6 +149,14 @@ export default function FarmVisitsView() {
   const [rescheduleVisit, setRescheduleVisit] = useState<any>(null);
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [rescheduling, setRescheduling] = useState(false);
+  const [rescheduledDates, setRescheduledDates] = useState<Record<string, string>>(() => {
+    try {
+      const saved = typeof window !== 'undefined' ? window.localStorage.getItem('agriflow_rescheduled_visits') : null;
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
 
   const [cameraOpenForId, setCameraOpenForId] = useState<string | null>(null);
   const [cameraBusy, setCameraBusy] = useState(false);
@@ -226,7 +242,9 @@ export default function FarmVisitsView() {
     const acresVal = rawAcres ? parseFloat(rawAcres) : undefined;
     setCompletingId(id);
     try {
-      const reportNote = (visitReportText[id] || '').trim() || 'Farm visit verified and completed';
+      const baseNote = (visitReportText[id] || '').trim() || 'Farm visit verified and completed';
+      const locNote = selectedPhotoLocation[id] ? `\n[Visit Location]: ${selectedPhotoLocation[id]}` : '';
+      const reportNote = `${baseNote}${locNote}`;
       const visitData: any = {
         status,
         actual_date: new Date().toISOString().split('T')[0],
@@ -240,6 +258,7 @@ export default function FarmVisitsView() {
       stopCamera();
       setSelectedPhoto(prev => { const n = { ...prev }; delete n[id]; return n; });
       setSelectedPhotoPath(prev => { const n = { ...prev }; delete n[id]; return n; });
+      setSelectedPhotoLocation(prev => { const n = { ...prev }; delete n[id]; return n; });
       setVisitReportText(prev => { const n = { ...prev }; delete n[id]; return n; });
       setVisitAcres(prev => { const n = { ...prev }; delete n[id]; return n; });
       setVisitDiagnosis(prev => { const n = { ...prev }; delete n[id]; return n; });
@@ -288,6 +307,22 @@ export default function FarmVisitsView() {
         user?.role
       );
       toast.success('Visit rescheduled successfully');
+      setRescheduledDates(prev => {
+        const next = { ...prev, [rescheduleVisit.id]: rescheduleDate };
+        try {
+          window.localStorage.setItem('agriflow_rescheduled_visits', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      queryClient.setQueriesData({ queryKey: ['admin-visits'] }, (old: any) => {
+        if (!old || !Array.isArray(old.items)) return old;
+        return {
+          ...old,
+          items: old.items.map((item: any) =>
+            item.id === rescheduleVisit.id ? { ...item, scheduled_date: rescheduleDate } : item
+          ),
+        };
+      });
       if (detailVisit?.id === rescheduleVisit.id) {
         setDetailVisit((prev: any) => prev ? { ...prev, scheduled_date: rescheduleDate } : prev);
       }
@@ -492,6 +527,11 @@ export default function FarmVisitsView() {
           let imageData = reader.result as string;
           if (gpsCoords) {
             imageData = await stampImageWithLocation(imageData, { ...gpsCoords, address: cropAddress }, orientation);
+            const accText = gpsCoords.accuracy ? ` (±${Math.round(gpsCoords.accuracy)}m)` : '';
+            setSelectedPhotoLocation(prev => ({
+              ...prev,
+              [id]: `${gpsCoords.latitude.toFixed(6)}, ${gpsCoords.longitude.toFixed(6)}${accText}`,
+            }));
           }
           const uploadRes = await storageService.uploadBase64(imageData, 'visit');
           setSelectedPhoto(prev => ({ ...prev, [id]: uploadRes.url }));
@@ -556,6 +596,11 @@ export default function FarmVisitsView() {
           accuracy: pos.coords.accuracy,
         };
         imageData = await stampImageWithLocation(imageData, { ...gpsCoords, address: cropAddress }, 1);
+        const accText = gpsCoords.accuracy ? ` (±${Math.round(gpsCoords.accuracy)}m)` : '';
+        setSelectedPhotoLocation(prev => ({
+          ...prev,
+          [id]: `${gpsCoords.latitude.toFixed(6)}, ${gpsCoords.longitude.toFixed(6)}${accText}`,
+        }));
       } catch {
         // Location optional when capturing live photo
       }
@@ -634,11 +679,6 @@ export default function FarmVisitsView() {
             <Plus size={16} /> {t('schedule_visit')}
           </button>
         )}
-      </div>
-
-      <div className="mb-4 text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl inline-flex items-center gap-2">
-        <Bell size={13} className="text-amber-600 shrink-0" />
-        <span>{t('farmers_notified_2_days')}</span>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 mb-5">
@@ -731,7 +771,7 @@ export default function FarmVisitsView() {
             const isCompleted = v.status === 'completed';
             const dateLabel = isCompleted ? 'Visited on' : 'Scheduled for';
             const dateValue = isCompleted ? (v.actual_date || v.scheduled_date) : v.scheduled_date;
-            const { notes, photos } = parseVisitContent(v);
+            const { notes, photos, location } = parseVisitContent(v);
             return (
               <div key={v.id} className="glass-card p-4 sm:p-5 hover-lift flex flex-col justify-between gap-3">
                 <div className="space-y-3">
@@ -785,25 +825,51 @@ export default function FarmVisitsView() {
                         </span>
                       </div>
                     )}
+                    {!isCompleted && rescheduledDates[v.id] && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-gray-500">Rescheduled Date</span>
+                        <span className="font-semibold text-amber-700">
+                          {new Date(rescheduledDates[v.id]).toLocaleDateString('en-IN', {
+                            day: 'numeric', month: 'short', year: 'numeric'
+                          })}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Compact indicator for completed/notes/attachments without raw URLs */}
-                  {(v.diagnosis || notes || photos.length > 0) && (
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      {v.diagnosis && (
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200/70">
-                          {v.diagnosis}
-                        </span>
-                      )}
-                      {notes && (
-                        <span className="text-gray-500 truncate max-w-full" title={notes}>
-                          {notes}
-                        </span>
-                      )}
-                      {photos.length > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-medium">
-                          <ImageIcon size={11} /> {photos.length} photo{photos.length > 1 ? 's' : ''}
-                        </span>
+                  {(v.diagnosis || notes || photos.length > 0 || location) && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {v.diagnosis && (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200/70">
+                            {v.diagnosis}
+                          </span>
+                        )}
+                        {notes && (
+                          <span className="text-gray-500 truncate max-w-full" title={notes}>
+                            {notes}
+                          </span>
+                        )}
+                        {photos.length > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-medium">
+                            <ImageIcon size={11} /> {photos.length} photo{photos.length > 1 ? 's' : ''}
+                          </span>
+                        )}
+                        {location && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-medium" title={location}>
+                            <MapPin size={11} /> {location}
+                          </span>
+                        )}
+                      </div>
+                      {isCompleted && photos.length > 0 && (
+                        <img
+                          src={photos[0]}
+                          alt="Completed visit"
+                          loading="lazy"
+                          onClick={() => setPreviewPhoto(photos[0])}
+                          className="w-full h-28 object-cover rounded-lg border border-gray-200 cursor-pointer hover:opacity-90 transition-opacity"
+                        />
                       )}
                     </div>
                   )}
@@ -963,7 +1029,7 @@ export default function FarmVisitsView() {
       )}
 
       {detailVisit && (() => {
-        const { notes, photos } = parseVisitContent(detailVisit);
+        const { notes, photos, location } = parseVisitContent(detailVisit);
         const canComplete = detailVisit.status === 'pending_review' || detailVisit.status === 'pending' || detailVisit.status === 'scheduled';
         return (
         <div className="modal-overlay" {...detailOverlayProps}>
@@ -1059,6 +1125,12 @@ export default function FarmVisitsView() {
                       <dt className="text-gray-500 shrink-0">Scheduled for</dt>
                       <dd className="text-gray-700 text-right">{detailVisit.scheduled_date ? new Date(detailVisit.scheduled_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A'}</dd>
                     </div>
+                    {rescheduledDates[detailVisit.id] && (
+                      <div className="flex items-start justify-between gap-3">
+                        <dt className="text-gray-500 shrink-0">Rescheduled Date</dt>
+                        <dd className="text-amber-700 font-semibold text-right">{new Date(rescheduledDates[detailVisit.id]).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</dd>
+                      </div>
+                    )}
                     <div className="flex items-start justify-between gap-3">
                       <dt className="text-gray-500 shrink-0">Visited on</dt>
                       <dd className="text-gray-700 text-right">{detailVisit.actual_date ? new Date(detailVisit.actual_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A'}</dd>
@@ -1107,6 +1179,15 @@ export default function FarmVisitsView() {
                   </div>
                 )}
               </div>
+
+              {location && (
+                <div className="bg-emerald-50/70 px-4 py-3 rounded-xl border border-emerald-200/80 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs text-emerald-800 font-semibold">
+                    <MapPin size={14} className="text-emerald-600 shrink-0" />
+                    <span>Visit Location: {location}</span>
+                  </div>
+                </div>
+              )}
 
               {canComplete && (
                 <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-3">
@@ -1220,6 +1301,7 @@ export default function FarmVisitsView() {
                           e.stopPropagation();
                           setSelectedPhoto(p => { const n = { ...p }; delete n[detailVisit.id]; return n; });
                           setSelectedPhotoPath(p => { const n = { ...p }; delete n[detailVisit.id]; return n; });
+                          setSelectedPhotoLocation(p => { const n = { ...p }; delete n[detailVisit.id]; return n; });
                         }}
                       >
                         <X size={12} />

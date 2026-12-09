@@ -51,7 +51,7 @@ export function PaginationBar({
   return (
     <nav
       aria-label="Pagination"
-      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 border-t border-gray-100 bg-gray-50/60 text-xs text-gray-600"
+      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 pr-16 sm:pr-20 py-3 border-t border-gray-100 bg-gray-50/60 text-xs text-gray-600"
     >
       <div className="flex items-center gap-3 flex-wrap">
         <span>
