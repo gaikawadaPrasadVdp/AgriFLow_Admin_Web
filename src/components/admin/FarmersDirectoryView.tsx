@@ -278,12 +278,17 @@ export default function FarmersDirectoryView() {
       const targetPhone = normalizePhone(cleanPhone);
       let phoneExists = farmers.some((f: any) => normalizePhone(f.phone) === targetPhone);
       if (!phoneExists && targetPhone) {
-        const existingCheck = await adminService.getFarmersPaginated({ search: targetPhone, page: 1, page_size: 20 });
-        phoneExists = (existingCheck?.items || []).some((f: any) => normalizePhone(f.phone) === targetPhone);
+        const [farmerCheck, managerCheck] = await Promise.all([
+          adminService.getFarmersPaginated({ search: targetPhone, page: 1, page_size: 20 }).catch(() => ({ items: [] })),
+          adminService.getManagersPaginated({ search: targetPhone, page: 1, page_size: 20 }).catch(() => ({ items: [] })),
+        ]);
+        phoneExists =
+          (farmerCheck?.items || []).some((f: any) => normalizePhone(f.phone) === targetPhone) ||
+          (managerCheck?.items || []).some((m: any) => normalizePhone(m.phone) === targetPhone);
       }
       if (phoneExists) {
         setFieldErrors(prev => ({ ...prev, phone: 'This phone number is already registered' }));
-        toast.error('Phone number already exists for another farmer');
+        toast.error('Phone number already exists. Please use a different number.');
         return;
       }
 

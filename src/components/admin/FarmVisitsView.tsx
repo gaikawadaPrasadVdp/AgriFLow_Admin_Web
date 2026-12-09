@@ -681,11 +681,6 @@ export default function FarmVisitsView() {
         )}
       </div>
 
-      <div className="mb-4 text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl inline-flex items-center gap-2">
-        <Bell size={13} className="text-amber-600 shrink-0" />
-        <span>{t('farmers_notified_2_days')}</span>
-      </div>
-
       <div className="flex flex-wrap items-center gap-3 mb-5">
         <div className="relative flex-1 min-w-[220px]">
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />

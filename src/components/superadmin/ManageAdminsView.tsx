@@ -94,12 +94,17 @@ export default function ManageAdminsView() {
         const targetPhone = normalizePhone(form.phone);
         let phoneExists = managers.some((m: any) => normalizePhone(m.phone) === targetPhone);
         if (!phoneExists && targetPhone) {
-          const existingCheck = await adminService.getManagersPaginated({ search: targetPhone, page: 1, page_size: 20 });
-          phoneExists = (existingCheck?.items || []).some((m: any) => normalizePhone(m.phone) === targetPhone);
+          const [managerCheck, farmerCheck] = await Promise.all([
+            adminService.getManagersPaginated({ search: targetPhone, page: 1, page_size: 20 }).catch(() => ({ items: [] })),
+            adminService.getFarmersPaginated({ search: targetPhone, page: 1, page_size: 20 }).catch(() => ({ items: [] })),
+          ]);
+          phoneExists =
+            (managerCheck?.items || []).some((m: any) => normalizePhone(m.phone) === targetPhone) ||
+            (farmerCheck?.items || []).some((f: any) => normalizePhone(f.phone) === targetPhone);
         }
         if (phoneExists) {
           setFieldErrors(prev => ({ ...prev, phone: 'This phone number is already registered' }));
-          toast.error('Phone number already exists for another manager');
+          toast.error('Phone number already exists. Please use a different number.');
           return;
         }
       }

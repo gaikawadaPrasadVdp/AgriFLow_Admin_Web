@@ -271,6 +271,24 @@ export default function AllFarmersView() {
 
     setCreateSaving(true);
     try {
+      const normalizePhone = (p?: string) => String(p || '').replace(/\D/g, '').slice(-10);
+      const targetPhone = normalizePhone(cleanPhone);
+      let phoneExists = farmers.some((f: any) => normalizePhone(f.phone) === targetPhone);
+      if (!phoneExists && targetPhone) {
+        const [farmerCheck, managerCheck] = await Promise.all([
+          adminService.getFarmersPaginated({ search: targetPhone, page: 1, page_size: 20 }).catch(() => ({ items: [] })),
+          adminService.getManagersPaginated({ search: targetPhone, page: 1, page_size: 20 }).catch(() => ({ items: [] })),
+        ]);
+        phoneExists =
+          (farmerCheck?.items || []).some((f: any) => normalizePhone(f.phone) === targetPhone) ||
+          (managerCheck?.items || []).some((m: any) => normalizePhone(m.phone) === targetPhone);
+      }
+      if (phoneExists) {
+        setCreateErrors(prev => ({ ...prev, phone: 'This phone number is already registered' }));
+        toast.error('Phone number already exists. Please use a different number.');
+        return;
+      }
+
       const payload: any = {
         name: createForm.name.trim(),
         phone: cleanPhone,
@@ -290,7 +308,11 @@ export default function AllFarmersView() {
       setCreateForm({ name: '', phone: '', email: '', password: '', address: '', acres_of_land: '', crop_address: '' });
       setCreateErrors({});
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to create farmer');
+      const msg = err?.message || 'Failed to create farmer';
+      if (/already|exist|duplicate|phone|conflict/i.test(msg)) {
+        setCreateErrors(prev => ({ ...prev, phone: msg }));
+      }
+      toast.error(msg);
     } finally {
       setCreateSaving(false);
     }
