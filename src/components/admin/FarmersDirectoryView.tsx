@@ -17,7 +17,9 @@ export default function FarmersDirectoryView() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'super_admin';
-  const canCreateFarmer = user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'manager';
+  const canCreateFarmer = user?.role === 'super_admin' || user?.role === 'admin';
+  const canManageFarmer = user?.role === 'super_admin' || user?.role === 'admin';
+  const [detailTab, setDetailTab] = useState<'summary' | 'agriculture' | 'documents' | 'transactions' | 'bank'>('summary');
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -272,6 +274,19 @@ export default function FarmersDirectoryView() {
 
     setRegSaving(true);
     try {
+      const normalizePhone = (p?: string) => String(p || '').replace(/\D/g, '').slice(-10);
+      const targetPhone = normalizePhone(cleanPhone);
+      let phoneExists = farmers.some((f: any) => normalizePhone(f.phone) === targetPhone);
+      if (!phoneExists && targetPhone) {
+        const existingCheck = await adminService.getFarmersPaginated({ search: targetPhone, page: 1, page_size: 20 });
+        phoneExists = (existingCheck?.items || []).some((f: any) => normalizePhone(f.phone) === targetPhone);
+      }
+      if (phoneExists) {
+        setFieldErrors(prev => ({ ...prev, phone: 'This phone number is already registered' }));
+        toast.error('Phone number already exists for another farmer');
+        return;
+      }
+
       const payload: any = {
         name: registerForm.name.trim(),
         phone: cleanPhone,
@@ -292,7 +307,11 @@ export default function FarmersDirectoryView() {
       setShowRegisterModal(false);
       setRegisterForm({ name: '', phone: '', email: '', password: '', address: '', acres_of_land: '', crop_address: '' });
     } catch (err: any) {
-      toast.error(err.message || 'Failed to create farmer');
+      const msg = err?.message || 'Failed to create farmer';
+      if (/already|exist|duplicate|phone|conflict/i.test(msg)) {
+        setFieldErrors(prev => ({ ...prev, phone: msg }));
+      }
+      toast.error(msg);
     } finally { setRegSaving(false); }
   };
 
@@ -302,7 +321,7 @@ export default function FarmersDirectoryView() {
     return matchStatus && matchSearch;
   });
 
-  const statusBadge = (s: string) => ({ active: 'badge-green', pending: 'badge-yellow', rejected: 'badge-red' }[s] || 'badge-gray');
+  const statusBadge = (s: string) => ({ active: 'badge-green', pending: 'badge-yellow', rejected: 'badge-red', suspended: 'badge-red' }[s] || 'badge-gray');
 
   return (
     <div className="animate-fade-in">
@@ -482,49 +501,107 @@ export default function FarmersDirectoryView() {
                           </div>
                         )}
 
-                        {isSuperAdmin && (
-                          <div className="flex gap-2 mt-1">
-                            <button onClick={() => openEditModal(farmer)} className="flex-1 py-2 text-xs rounded-xl bg-primary-50 text-primary-700 hover:bg-primary-100 flex items-center justify-center gap-1 transition-colors font-semibold">
-                              <Edit2 size={13} /> Edit Profile
+                        {canManageFarmer && (
+                          <div className="flex flex-wrap gap-2 mt-1">
+                            <button type="button" onClick={() => openEditModal(farmer)} className="flex-1 py-2 px-2 text-xs rounded-xl bg-primary-50 text-primary-700 hover:bg-primary-100 flex items-center justify-center gap-1 transition-colors font-semibold">
+                              <Edit2 size={13} /> Edit
                             </button>
-                            {farmer.status !== 'rejected' && (
-                              <button onClick={e => handleDelete(farmer, e)} className="flex-1 py-2 text-xs rounded-xl bg-red-50 text-red-600 hover:bg-red-100 flex items-center justify-center gap-1 transition-colors">
-                                <Trash2 size={13} /> Reject Farmer
+                            {farmer.status === 'active' && (
+                              <button type="button" onClick={() => handleAction(farmer.id, 'suspended')} className="flex-1 py-2 px-2 text-xs rounded-xl bg-amber-50 text-amber-700 hover:bg-amber-100 flex items-center justify-center gap-1 transition-colors font-semibold">
+                                Suspend
+                              </button>
+                            )}
+                            {(farmer.status === 'suspended' || farmer.status === 'rejected') && (
+                              <button type="button" onClick={() => handleAction(farmer.id, 'active')} className="flex-1 py-2 px-2 text-xs rounded-xl bg-green-50 text-green-700 hover:bg-green-100 flex items-center justify-center gap-1 transition-colors font-semibold">
+                                <Check size={13} /> Activate
+                              </button>
+                            )}
+                            {isSuperAdmin && farmer.status !== 'rejected' && (
+                              <button type="button" onClick={e => handleDelete(farmer, e)} className="py-2 px-2.5 text-xs rounded-xl bg-red-50 text-red-600 hover:bg-red-100 flex items-center justify-center gap-1 transition-colors" title="Reject & disable account">
+                                <Trash2 size={13} />
                               </button>
                             )}
                           </div>
                         )}
 
-                        <div className="space-y-2 text-sm">
-                          {[
-                            [t('email') || 'Email', farmer.email],
-                            [t('address') || 'Address', address],
-                            [t('acres') || 'Land Area', acres ? `${acres} Acres` : null],
-                            ['Bank Status', bankStatus],
-                            ['Bank Name', bankName],
-                            ['Account Number', accountNumber ? `•••• ${String(accountNumber).slice(-4)}` : null],
-                            ['IFSC Code', ifscCode],
-                            ['UPI ID', upiId],
-                            ['Primary Crop', primaryCrop],
-                            ['Secondary Crop', secondaryCrop],
-                            ['Soil Type', soilType],
-                            ['Irrigation', irrigationType],
-                            ['Registered On', farmer.created_at ? new Date(farmer.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : null],
-                          ].map(([k, v]) => v && (
-                            <div key={k as string} className="flex justify-between py-1.5 border-b border-gray-50">
-                              <span className="text-gray-400 text-xs">{k}</span>
-                              <span className="text-gray-700 text-xs font-medium text-right">{v as string}</span>
-                            </div>
+                        {/* Section Tabs: Summary, Agriculture, Documents, Transactions, Bank Details */}
+                        <div className="flex flex-wrap gap-1 border-b border-gray-100 pb-2">
+                          {([
+                            ['summary', 'Summary'],
+                            ['agriculture', 'Agriculture'],
+                            ['documents', 'Documents'],
+                            ['transactions', 'Transactions'],
+                            ['bank', 'Bank Details'],
+                          ] as const).map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setDetailTab(key)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                                detailTab === key
+                                  ? 'bg-primary-600 text-white'
+                                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                              }`}
+                            >
+                              {label}
+                            </button>
                           ))}
                         </div>
 
-                        <div className="grid grid-cols-3 gap-2 text-center mb-4">
-                          <div className="bg-primary-50 rounded-xl p-2"><p className="text-lg font-bold text-primary-700">{detail.crops?.length || 0}</p><p className="text-[10px] text-gray-500">{t("crops")}</p></div>
-                          <div className="bg-green-50 rounded-xl p-2"><p className="text-lg font-bold text-green-700">{detail.transactions?.length || 0}</p><p className="text-[10px] text-gray-500">{t("txns")}</p></div>
-                          <div className="bg-amber-50 rounded-xl p-2"><p className="text-lg font-bold text-amber-700">{detail.grainSales?.length || 0}</p><p className="text-[10px] text-gray-500">{t("sales")}</p></div>
-                        </div>
+                        {detailTab === 'summary' && (
+                          <div className="space-y-3">
+                            <div className="space-y-2 text-sm">
+                              {[
+                                [t('email') || 'Email', farmer.email],
+                                [t('address') || 'Address', address],
+                                ['Registered On', farmer.created_at ? new Date(farmer.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : null],
+                              ].map(([k, v]) => v && (
+                                <div key={k as string} className="flex justify-between py-1.5 border-b border-gray-50">
+                                  <span className="text-gray-400 text-xs">{k}</span>
+                                  <span className="text-gray-700 text-xs font-medium text-right">{v as string}</span>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="grid grid-cols-3 gap-2 text-center">
+                              <div className="bg-primary-50 rounded-xl p-2"><p className="text-lg font-bold text-primary-700">{detail.crops?.length || 0}</p><p className="text-[10px] text-gray-500">{t("crops")}</p></div>
+                              <div className="bg-green-50 rounded-xl p-2"><p className="text-lg font-bold text-green-700">{detail.transactions?.length || 0}</p><p className="text-[10px] text-gray-500">{t("txns")}</p></div>
+                              <div className="bg-amber-50 rounded-xl p-2"><p className="text-lg font-bold text-amber-700">{detail.grainSales?.length || 0}</p><p className="text-[10px] text-gray-500">{t("sales")}</p></div>
+                            </div>
+                          </div>
+                        )}
 
-                        <div className="mt-4 border-t border-gray-100 pt-3">
+                        {detailTab === 'agriculture' && (
+                          <div className="space-y-3">
+                            <div className="space-y-2 text-sm">
+                              {[
+                                [t('acres') || 'Land Area', acres ? `${acres} Acres` : 'Not set'],
+                                ['Primary Crop', primaryCrop || 'Not set'],
+                                ['Secondary Crop', secondaryCrop || 'Not set'],
+                                ['Soil Type', soilType || 'Not set'],
+                                ['Irrigation', irrigationType || 'Not set'],
+                              ].map(([k, v]) => (
+                                <div key={k as string} className="flex justify-between py-1.5 border-b border-gray-50">
+                                  <span className="text-gray-400 text-xs">{k}</span>
+                                  <span className="text-gray-700 text-xs font-medium text-right">{v as string}</span>
+                                </div>
+                              ))}
+                            </div>
+                            {detail.crops?.length > 0 && (
+                              <div className="space-y-1.5 pt-1">
+                                <p className="text-xs font-bold text-gray-700">Active Crops ({detail.crops.length})</p>
+                                {detail.crops.map((c: any) => (
+                                  <div key={c.id} className="bg-primary-50/60 px-2.5 py-2 rounded-lg flex justify-between items-center text-xs">
+                                    <span className="font-semibold text-gray-800">{c.crop_name || c.crop_type || 'Crop'}</span>
+                                    <span className="text-gray-600">{c.acres ? `${c.acres} ac` : ''}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {detailTab === 'documents' && (
+                        <div className="pt-1">
                           <h5 className="text-xs font-bold text-gray-700 mb-2 flex items-center gap-1.5">
                             <FileText size={13} className="text-primary-600" /> KYC Documents ({detail.documents?.length || 0})
                           </h5>
@@ -596,23 +673,45 @@ export default function FarmersDirectoryView() {
                             </form>
                           )}
                         </div>
+                        )}
 
-                        {detail.transactions?.length > 0 && (
-                          <div className="mt-4 border-t border-gray-100 pt-3">
-                            <h5 className="text-xs font-bold text-gray-700 mb-2">{t("past_transactions")}</h5>
-                            <div className="max-h-48 overflow-y-auto pr-1 space-y-2 custom-scrollbar">
-                              {detail.transactions.map((tx: any) => (
-                                <div key={tx.id} className="bg-gray-50 p-2 rounded-lg flex justify-between items-center">
-                                  <div className="flex-1 min-w-0 pr-2">
-                                    <p className="text-[11px] text-gray-800 font-medium truncate">{tx.description}</p>
-                                    <p className="text-[9px] text-gray-400">{new Date(tx.created_at).toLocaleDateString('en-IN')}</p>
+                        {detailTab === 'transactions' && (
+                          <div className="pt-1">
+                            <h5 className="text-xs font-bold text-gray-700 mb-2">{t("past_transactions")} ({detail.transactions?.length || 0})</h5>
+                            {detail.transactions?.length > 0 ? (
+                              <div className="max-h-60 overflow-y-auto pr-1 space-y-2 custom-scrollbar">
+                                {detail.transactions.map((tx: any) => (
+                                  <div key={tx.id} className="bg-gray-50 p-2 rounded-lg flex justify-between items-center">
+                                    <div className="flex-1 min-w-0 pr-2">
+                                      <p className="text-[11px] text-gray-800 font-medium truncate">{tx.description}</p>
+                                      <p className="text-[9px] text-gray-400">{new Date(tx.created_at).toLocaleDateString('en-IN')}</p>
+                                    </div>
+                                    <span className={`text-xs font-bold whitespace-nowrap ${tx.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
+                                      {tx.direction === 'credit' ? '+' : '-'}₹{tx.amount.toLocaleString()}
+                                    </span>
                                   </div>
-                                  <span className={`text-xs font-bold whitespace-nowrap ${tx.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
-                                    {tx.direction === 'credit' ? '+' : '-'}₹{tx.amount.toLocaleString()}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="text-[11px] text-gray-400">No transactions recorded yet.</p>
+                            )}
+                          </div>
+                        )}
+
+                        {detailTab === 'bank' && (
+                          <div className="space-y-2 text-sm pt-1">
+                            {[
+                              ['Bank Status', bankStatus || 'Not verified'],
+                              ['Bank Name', bankName || 'Not provided'],
+                              ['Account Number', accountNumber ? `•••• ${String(accountNumber).slice(-4)}` : 'Not provided'],
+                              ['IFSC Code', ifscCode || 'Not provided'],
+                              ['UPI ID', upiId || 'Not provided'],
+                            ].map(([k, v]) => (
+                              <div key={k as string} className="flex justify-between py-1.5 border-b border-gray-50">
+                                <span className="text-gray-400 text-xs">{k}</span>
+                                <span className="text-gray-700 text-xs font-medium text-right">{v as string}</span>
+                              </div>
+                            ))}
                           </div>
                         )}
                       </div>
