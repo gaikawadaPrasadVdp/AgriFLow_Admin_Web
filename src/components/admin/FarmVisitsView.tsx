@@ -33,8 +33,13 @@ function formatVisitStatus(status?: string): string {
 
 function parseVisitContent(visit: any): { notes: string | null; photos: string[]; location: string | null } {
   const photos: string[] = [];
-  if (visit?.image_url && typeof visit.image_url === 'string') {
-    photos.push(visit.image_url.trim());
+  for (const candidate of [visit?.image_url, visit?.photo_url, visit?.image_path]) {
+    if (candidate && typeof candidate === 'string') {
+      const trimmed = candidate.trim();
+      if (/^https?:\/\//i.test(trimmed) && !photos.includes(trimmed)) {
+        photos.push(trimmed);
+      }
+    }
   }
   let rawReport = typeof visit?.report === 'string' ? visit.report : '';
   // Extract [Field Photo]: <url> or standalone image URLs without rendering raw URLs in notes
@@ -50,7 +55,12 @@ function parseVisitContent(visit: any): { notes: string | null; photos: string[]
   // Extract [Visit Location]: <coords>
   const locationRegex = /\[Visit Location\]:\s*([^\r\n]+)/i;
   const locMatch = locationRegex.exec(rawReport);
-  const location = locMatch?.[1]?.trim() || visit?.visit_location || null;
+  const location =
+    locMatch?.[1]?.trim() ||
+    visit?.visit_location ||
+    visit?.location ||
+    (visit?.status === 'completed' ? (visit?.farmer_village || visit?.crop_address || null) : null) ||
+    null;
   rawReport = rawReport.replace(/\[Visit Location\]:\s*[^\r\n]+/gi, '').trim();
 
   if (/^https?:\/\/\S+$/i.test(rawReport)) {
@@ -243,8 +253,18 @@ export default function FarmVisitsView() {
     setCompletingId(id);
     try {
       const baseNote = (visitReportText[id] || '').trim() || 'Farm visit verified and completed';
-      const locNote = selectedPhotoLocation[id] ? `\n[Visit Location]: ${selectedPhotoLocation[id]}` : '';
-      const reportNote = `${baseNote}${locNote}`;
+      const photoUrlNote =
+        selectedPhoto[id] && /^https?:\/\//i.test(selectedPhoto[id]) && !baseNote.includes(selectedPhoto[id])
+          ? `\n[Field Photo]: ${selectedPhoto[id]}`
+          : '';
+      const resolvedLocation =
+        selectedPhotoLocation[id] ||
+        targetVisit?.visit_location ||
+        targetVisit?.farmer_village ||
+        targetVisit?.crop_address ||
+        '';
+      const locNote = resolvedLocation ? `\n[Visit Location]: ${resolvedLocation}` : '';
+      const reportNote = `${baseNote}${photoUrlNote}${locNote}`;
       const visitData: any = {
         status,
         actual_date: new Date().toISOString().split('T')[0],
