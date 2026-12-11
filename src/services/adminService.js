@@ -257,6 +257,16 @@ export const adminService = {
     return await apiClient.patch(API_ENDPOINTS.FARMERS.DETAIL(farmerId), payload);
   },
 
+  async reviewProfileChangeRequest(requestId, status, adminNotes) {
+    return await apiClient.patch(
+      `/farmers/profile-change-requests/${requestId}`,
+      {
+        status,
+        ...(adminNotes ? { admin_notes: adminNotes } : {}),
+      }
+    );
+  },
+
   // ─── MANAGERS MANAGEMENT ──────────────────────────────────────
   async getManagers() {
     const res = await apiClient.get(API_ENDPOINTS.MANAGERS.LIST_CREATE, {

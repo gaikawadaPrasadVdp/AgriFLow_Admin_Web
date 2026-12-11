@@ -235,6 +235,15 @@ export default function FarmVisitsView() {
   const visits = visitsResult?.items || [];
   const pagination = visitsResult?.pagination || { page, page_size: pageSize, total: visits.length, total_pages: 1 };
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get('q');
+    if (q) {
+      setSearch(q);
+    }
+  }, []);
+
   const handleAction = async (id: string, status: string) => {
     const targetVisit = detailVisit?.id === id ? detailVisit : visits.find((v: any) => v.id === id);
     const existingPhotos = targetVisit ? parseVisitContent(targetVisit).photos : [];

@@ -41,6 +41,9 @@ export default function FarmersDirectoryView() {
   const [docProgress, setDocProgress] = useState<{ pct: number; label: string } | null>(null);
   const [confirmFarmerAction, setConfirmFarmerAction] = useState<{ farmer: any; mode: 'reject' | 'delete' } | null>(null);
   const [confirmingFarmer, setConfirmingFarmer] = useState(false);
+  const [reviewingProfileChange, setReviewingProfileChange] = useState(false);
+  const [rejectProfileTarget, setRejectProfileTarget] = useState<{ farmerId: string; requestId: string; name: string } | null>(null);
+  const [rejectProfileReason, setRejectProfileReason] = useState('');
   const [editErrors, setEditErrors] = useState<Record<string, string | null>>({});
   const { overlayProps: regOverlayProps, contentProps: regContentProps } = useModalDialog(
     showRegisterModal,
@@ -192,6 +195,20 @@ export default function FarmersDirectoryView() {
   const farmers = farmersResult?.items || [];
   const pagination = farmersResult?.pagination || { page, page_size: pageSize, total: farmers.length, total_pages: 1 };
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('id');
+    const q = params.get('q');
+    if (id) {
+      setSelected(id);
+      loadDetail(id);
+    }
+    if (q) {
+      setSearch(q);
+    }
+  }, []);
+
   const loadDetail = async (id: string) => {
     setDetailLoading(true);
     try {
@@ -252,6 +269,30 @@ export default function FarmersDirectoryView() {
       toast.error(err?.message || 'Action failed');
     } finally {
       setConfirmingFarmer(false);
+    }
+  };
+
+  const handleReviewProfileChange = async (
+    requestId: string,
+    status: 'approved' | 'rejected',
+    adminNotes?: string
+  ) => {
+    setReviewingProfileChange(true);
+    try {
+      await adminService.reviewProfileChangeRequest(requestId, status, adminNotes);
+      toast.success(status === 'approved' ? 'Profile update approved' : 'Profile update rejected');
+      setRejectProfileTarget(null);
+      setRejectProfileReason('');
+      if (selected) {
+        await loadDetail(selected);
+      }
+      queryClient.invalidateQueries({ queryKey: ['admin-farmers'] });
+      queryClient.invalidateQueries({ queryKey: ['superadmin-all-farmers'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to review profile update');
+    } finally {
+      setReviewingProfileChange(false);
     }
   };
 
@@ -321,7 +362,11 @@ export default function FarmersDirectoryView() {
   };
 
   const filtered = farmers.filter((f: any) => {
-    const matchStatus = statusFilter === 'all' || f.status === statusFilter;
+    const matchStatus =
+      statusFilter === 'all' ||
+      (statusFilter === 'pending'
+        ? f.status === 'pending' || !!f.pending_profile_request
+        : f.status === statusFilter);
     const matchSearch = !search || f.name?.toLowerCase().includes(search.toLowerCase()) || f.phone?.includes(search);
     return matchStatus && matchSearch;
   });
@@ -343,14 +388,29 @@ export default function FarmersDirectoryView() {
         )}
       </div>
 
+      <div className="grid grid-cols-3 gap-3 mb-5">
+        <div className="glass-card p-4 bg-emerald-50/60 border border-emerald-200/70">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">{t('active')}</p>
+          <p className="text-2xl font-extrabold text-emerald-900 mt-1">{farmers.filter((f: any) => f.status === 'active').length}</p>
+        </div>
+        <div className="glass-card p-4 bg-amber-50/60 border border-amber-200/70">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700">{t('pending')}</p>
+          <p className="text-2xl font-extrabold text-amber-900 mt-1">{farmers.filter((f: any) => f.status === 'pending' || !!f.pending_profile_request).length}</p>
+        </div>
+        <div className="glass-card p-4 bg-red-50/60 border border-red-200/70">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-red-700">Inactive</p>
+          <p className="text-2xl font-extrabold text-red-900 mt-1">{farmers.filter((f: any) => f.status === 'suspended' || f.status === 'rejected').length}</p>
+        </div>
+      </div>
+
       <div className="flex flex-col sm:flex-row gap-3 mb-5">
         <div className="relative flex-1">
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
           <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder={t("search_by_name_phone")} className="input-field pl-10" />
         </div>
         <div className="tab-nav mb-0 flex-shrink-0">
-          {['all', 'pending', 'active', 'rejected'].map(s => (
-            <button key={s} className={`tab-btn capitalize ${statusFilter === s ? 'active' : ''}`} onClick={() => { setStatusFilter(s); resetPage(); }}>{t(s)}</button>
+          {['all', 'pending', 'active', 'suspended', 'rejected'].map(s => (
+            <button key={s} className={`tab-btn capitalize ${statusFilter === s ? 'active' : ''}`} onClick={() => { setStatusFilter(s); resetPage(); }}>{s === 'suspended' ? 'Inactive' : t(s)}</button>
           ))}
         </div>
       </div>
@@ -371,7 +431,14 @@ export default function FarmersDirectoryView() {
                       <p className="text-xs text-gray-500">{f.phone}</p>
                     </div>
                   </div>
-                  <span className={`badge ${statusBadge(f.status)}`}>{t(f.status)}</span>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className={`badge ${statusBadge(f.status)}`}>{t(f.status)}</span>
+                    {(f.status === 'pending' || f.pending_profile_request) && (
+                      <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">
+                        {f.pending_profile_request ? 'Profile update' : 'New registration'}
+                      </span>
+                    )}
+                  </div>
                 </div>
               ))
             }
@@ -401,7 +468,16 @@ export default function FarmersDirectoryView() {
                         <td>{f.phone}</td>
                         <td className="text-xs max-w-[120px] truncate">{f.address || '-'}</td>
                         <td>{f.acres_of_land || '-'}</td>
-                        <td><span className={`badge ${statusBadge(f.status)}`}>{t(f.status)}</span></td>
+                        <td>
+                          <div className="flex flex-col items-start gap-1">
+                            <span className={`badge ${statusBadge(f.status)}`}>{t(f.status)}</span>
+                            {(f.status === 'pending' || f.pending_profile_request) && (
+                              <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">
+                                {f.pending_profile_request ? 'Profile update' : 'New registration'}
+                              </span>
+                            )}
+                          </div>
+                        </td>
                         <td className="text-xs">
                           {(() => {
                             const raw = f.status === 'active' ? (f.verified_at || f.created_at) : f.created_at;
@@ -411,7 +487,7 @@ export default function FarmersDirectoryView() {
                         </td>
                         <td>
                           <div className="flex gap-1">
-                            {f.status === 'pending' && (
+                            {canManageFarmer && f.status === 'pending' && (
                               <>
                                 <Tooltip content={t('approve')}>
                                   <button type="button" onClick={e => { e.stopPropagation(); handleAction(f.id, 'active'); }}
@@ -499,7 +575,69 @@ export default function FarmersDirectoryView() {
                           <span className={`badge ${statusBadge(farmer.status)} mt-1`}>{t(farmer.status || 'active')}</span>
                         </div>
 
-                        {farmer.status === 'pending' && (
+                        {farmer.pending_profile_request && (
+                          <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold text-amber-900">Requested Changes</span>
+                              <span className="text-[10px] font-semibold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
+                                Profile update
+                              </span>
+                            </div>
+                            <div className="space-y-1.5">
+                              {(farmer.pending_profile_request.changes || []).map((diff: any) => (
+                                <div key={diff.field} className="rounded-lg bg-white p-2 border border-amber-100 text-xs">
+                                  <div className="flex items-center justify-between font-semibold text-gray-800 mb-1">
+                                    <span>{diff.label}</span>
+                                    {(diff.change_type === 'added' || diff.change_type === 'cleared') && (
+                                      <span className={`text-[10px] px-1.5 py-0.5 rounded ${diff.change_type === 'added' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                                        {diff.change_type === 'added' ? 'Added' : 'Cleared'}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                                    <div>
+                                      <span className="text-gray-400 block">Current value</span>
+                                      <span className="text-gray-600">{diff.current ?? '—'}</span>
+                                    </div>
+                                    <div>
+                                      <span className="text-primary-700 block font-medium">Requested value</span>
+                                      <span className="text-primary-800 font-semibold">{diff.requested ?? 'Cleared'}</span>
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                            {canManageFarmer && (
+                              <div className="flex gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  disabled={reviewingProfileChange}
+                                  onClick={() => handleReviewProfileChange(farmer.pending_profile_request.id, 'approved')}
+                                  className="btn-primary flex-1 py-2 text-xs flex items-center justify-center gap-1"
+                                >
+                                  <Check size={14} /> Approve Update
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={reviewingProfileChange}
+                                  onClick={() => {
+                                    setRejectProfileReason('');
+                                    setRejectProfileTarget({
+                                      farmerId: farmer.id,
+                                      requestId: farmer.pending_profile_request.id,
+                                      name: farmer.name,
+                                    });
+                                  }}
+                                  className="btn-danger flex-1 py-2 text-xs flex items-center justify-center gap-1"
+                                >
+                                  <X size={14} /> Reject Update
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {canManageFarmer && farmer.status === 'pending' && !farmer.pending_profile_request && (
                           <div className="flex gap-2">
                             <button type="button" onClick={() => handleAction(farmer.id, 'active')} className="btn-primary flex-1 py-2 text-xs flex items-center justify-center gap-1"><Check size={14} />{t("approve")}</button>
                             <button type="button" onClick={() => setConfirmFarmerAction({ farmer, mode: 'reject' })} className="btn-danger flex-1 py-2 text-xs flex items-center justify-center gap-1"><X size={14} />{t("reject")}</button>
@@ -949,6 +1087,47 @@ export default function FarmersDirectoryView() {
         onConfirm={executeConfirmFarmerAction}
         onCancel={() => setConfirmFarmerAction(null)}
       />
+
+      {rejectProfileTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-5 space-y-4">
+            <h3 className="text-base font-bold text-gray-900">
+              Rejection Reason ({rejectProfileTarget.name})
+            </h3>
+            <textarea
+              value={rejectProfileReason}
+              onChange={(e) => setRejectProfileReason(e.target.value)}
+              rows={3}
+              placeholder="Enter reason for rejecting profile update (optional)..."
+              className="input-field w-full"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={reviewingProfileChange}
+                onClick={() => setRejectProfileTarget(null)}
+                className="btn-secondary px-4 py-2 text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={reviewingProfileChange}
+                onClick={() =>
+                  handleReviewProfileChange(
+                    rejectProfileTarget.requestId,
+                    'rejected',
+                    rejectProfileReason.trim() || undefined
+                  )
+                }
+                className="btn-danger px-4 py-2 text-xs"
+              >
+                {reviewingProfileChange ? 'Rejecting...' : 'Reject Update'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
