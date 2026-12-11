@@ -165,6 +165,7 @@ export default function LoginPage() {
                     placeholder="Enter 10-digit mobile number" 
                     maxLength={18}
                     inputMode="numeric"
+                    name="username"
                     autoComplete="username"
                     className={`w-full pl-10 pr-4 py-3 bg-gray-50 border ${fieldErrors.identifier ? 'border-red-400 ring-1 ring-red-200' : 'border-gray-200'} rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all`} />
                 </div>
@@ -177,6 +178,8 @@ export default function LoginPage() {
                   <input type={showPwd ? 'text' : 'password'} value={password}
                     onChange={e => setPassword(e.target.value)}
                     onBlur={() => validateField('password', password)}
+                    name="password"
+                    autoComplete="current-password"
                     placeholder={t('password_placeholder') || 'Enter password'}
                     className={`w-full pl-10 pr-10 py-3 bg-gray-50 border ${fieldErrors.password ? 'border-red-400 ring-1 ring-red-200' : 'border-gray-200'} rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all`} />
                   <button type="button" onClick={() => setShowPwd(v => !v)}

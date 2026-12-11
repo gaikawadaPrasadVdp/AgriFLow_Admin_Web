@@ -37,29 +37,53 @@ function getNotificationIcon(type?: string) {
 function resolveNotificationRoute(notif: NotificationItem, role?: string): string | null {
   const isSuperAdmin = role === 'super_admin' || role === 'admin';
   const base = isSuperAdmin ? '/admin/dashboard/op' : '/manager/dashboard';
+  let route: string | null = null;
   switch (notif.reference_type) {
     case 'farmer':
     case 'user':
-      return isSuperAdmin ? '/admin/dashboard/farmers' : '/manager/dashboard/farmers';
+      route = isSuperAdmin ? '/admin/dashboard/farmers' : '/manager/dashboard/farmers';
+      break;
     case 'bank_request':
     case 'bank_change_request':
-      return isSuperAdmin ? '/admin/dashboard/op/bank-requests' : null;
+      route = isSuperAdmin ? '/admin/dashboard/op/bank-requests' : null;
+      break;
     case 'booking_slot':
-      return `${base}/booking-slots`;
+      route = `${base}/booking-slots`;
+      break;
     case 'seed_purchase':
-      return `${base}/seed-purchases`;
+      route = `${base}/seed-purchases`;
+      break;
     case 'grain_sale':
-      return `${base}/grain-sales`;
+      route = `${base}/grain-sales`;
+      break;
     case 'farm_visit':
+      route = `${base}/visits`;
+      break;
     case 'crop':
-      return `${base}/visits`;
+      route = /registered/i.test(notif.message || '')
+        ? (isSuperAdmin ? '/admin/dashboard/farmers' : '/manager/dashboard/farmers')
+        : `${base}/visits`;
+      break;
     case 'warehouse':
-      return `${base}/warehouse`;
+      route = `${base}/warehouse`;
+      break;
     case 'transaction':
-      return isSuperAdmin ? '/admin/dashboard/credits' : null;
+      route = isSuperAdmin ? '/admin/dashboard/credits' : null;
+      break;
     default:
       return null;
   }
+  if (!route) return null;
+  const params = new URLSearchParams();
+  if (notif.reference_id && notif.reference_type !== 'crop') {
+    params.set('id', notif.reference_id);
+  }
+  const actorMatch = String(notif.message || '').match(/^([A-Za-z][A-Za-z0-9\s]{0,30}?)\s+(?:registered|submitted|uploaded|booked|completed|requested|paid)\b/i);
+  if (actorMatch?.[1] && actorMatch[1].toLowerCase() !== 'a farmer') {
+    params.set('q', actorMatch[1].trim());
+  }
+  const qs = params.toString();
+  return qs ? `${route}?${qs}` : route;
 }
 
 export default function NotificationsView() {

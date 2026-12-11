@@ -122,6 +122,7 @@ export default function SeedsInventoryView() {
   const [detailSeed, setDetailSeed] = useState<any>(null);
   const [warehousePickerOpen, setWarehousePickerOpen] = useState(false);
   const [warehouseSearch, setWarehouseSearch] = useState('');
+  const [showAllWarehouses, setShowAllWarehouses] = useState(false);
   const warehousePickerRef = useRef<HTMLDivElement>(null);
   const [warehousePopover, setWarehousePopover] = useState<{
     seedId: string;
@@ -929,28 +930,39 @@ export default function SeedsInventoryView() {
                                     {warehouses.length === 0 ? t('no_warehouses', 'No warehouses available') : 'No matching warehouses'}
                                   </p>
                                 ) : (
-                                  filteredWarehouses.map((w: any) => {
-                                    const checked = form.warehouse_ids.includes(w.id);
-                                    return (
-                                      <label
-                                        key={w.id}
-                                        className="flex items-start gap-2.5 px-2.5 py-2 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors"
+                                  <>
+                                    {(warehouseSearch.trim() || showAllWarehouses ? filteredWarehouses : filteredWarehouses.slice(0, 6)).map((w: any) => {
+                                      const checked = form.warehouse_ids.includes(w.id);
+                                      return (
+                                        <label
+                                          key={w.id}
+                                          className="flex items-start gap-2.5 px-2.5 py-2 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors"
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={e => setForm(f => ({
+                                              ...f,
+                                              warehouse_ids: e.target.checked
+                                                ? [...f.warehouse_ids, w.id]
+                                                : f.warehouse_ids.filter(id => id !== w.id)
+                                            }))}
+                                            className="w-4 h-4 mt-0.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500 shrink-0"
+                                          />
+                                          <span className="text-sm text-gray-700 leading-snug break-words">{w.name}</span>
+                                        </label>
+                                      );
+                                    })}
+                                    {!warehouseSearch.trim() && filteredWarehouses.length > 6 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setShowAllWarehouses(v => !v)}
+                                        className="w-full text-left px-2.5 py-1.5 text-xs font-semibold text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"
                                       >
-                                        <input
-                                          type="checkbox"
-                                          checked={checked}
-                                          onChange={e => setForm(f => ({
-                                            ...f,
-                                            warehouse_ids: e.target.checked
-                                              ? [...f.warehouse_ids, w.id]
-                                              : f.warehouse_ids.filter(id => id !== w.id)
-                                          }))}
-                                          className="w-4 h-4 mt-0.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500 shrink-0"
-                                        />
-                                        <span className="text-sm text-gray-700 leading-snug break-words">{w.name}</span>
-                                      </label>
-                                    );
-                                  })
+                                        {showAllWarehouses ? 'Show less' : `Show more (${filteredWarehouses.length - 6} more)`}
+                                      </button>
+                                    )}
+                                  </>
                                 )}
                               </div>
                             </div>
