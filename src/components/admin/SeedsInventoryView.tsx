@@ -1112,14 +1112,7 @@ export default function SeedsInventoryView() {
                       <img
                         src={activePreviewSrc}
                         alt="Seed preview"
-                        onError={async () => {
-                          if (localPreview && localPreview.startsWith('data:') && form.image_url !== localPreview) {
-                            const compact = await compressDataUrl(localPreview);
-                            setForm((f) => ({ ...f, image_url: compact }));
-                            setLocalPreview(compact);
-                            setPreviewError(false);
-                            return;
-                          }
+                        onError={() => {
                           if (form.image_url && !previewError) {
                             setPreviewError(true);
                           }
