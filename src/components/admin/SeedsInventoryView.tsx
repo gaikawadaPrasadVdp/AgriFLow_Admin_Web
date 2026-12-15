@@ -469,7 +469,7 @@ export default function SeedsInventoryView() {
   const renderCompactGrades = (s: any) => {
     const entries = getGradeEntries(s);
     if (entries.length === 0) {
-      return <span className="text-xs text-gray-400">Standard</span>;
+      return <span className="text-xs text-gray-400">{t('standard', 'Standard')}</span>;
     }
     const first = entries[0];
     const remaining = entries.length - 1;
@@ -647,7 +647,7 @@ export default function SeedsInventoryView() {
                 <SortableTh label={t("seed_name")} column="name" currentSort={sort} currentOrder={order} onSort={toggleSort} className="px-3 py-3 min-w-[165px] max-w-[200px]" />
                 <th className="px-2.5 py-3 whitespace-nowrap max-w-[96px]">{t("variety")}</th>
                 <SortableTh label={t("price_per_kg")} column="price_per_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-2.5 py-3 text-right whitespace-nowrap" />
-                <th className="px-2.5 py-3 whitespace-nowrap">Grades</th>
+                <th className="px-2.5 py-3 whitespace-nowrap">{t('grades_label', 'Grades')}</th>
                 <SortableTh label={t("stock_qtl", "Stock (Qtl)")} column="stock_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-2.5 py-3 text-right whitespace-nowrap" />
                 <SortableTh label={t("on_hold", "On Hold")} column="on_hold_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-2.5 py-3 text-right whitespace-nowrap" />
                 <th className="px-2.5 py-3 whitespace-nowrap">{t("warehouse", "Warehouse")}</th>

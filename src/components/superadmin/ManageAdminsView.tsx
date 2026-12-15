@@ -10,10 +10,11 @@ import toast from 'react-hot-toast';
 import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
 import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip, useModalDialog } from '@/components/ui';
+import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function ManageAdminsView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [showModal, setShowModal] = useState(false);
@@ -193,10 +194,10 @@ export default function ManageAdminsView() {
                         <p className="text-xs text-gray-500">{m.phone}</p>
                       </div>
                     </div>
-                    <span className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider ${m.status === 'active' ? 'bg-green-100 text-green-600' : m.status === 'suspended' ? 'bg-orange-100 text-orange-600' : 'bg-red-100 text-red-600'}`}>{m.status}</span>
+                    <span className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider ${m.status === 'active' ? 'bg-green-100 text-green-600' : m.status === 'suspended' ? 'bg-orange-100 text-orange-600' : 'bg-red-100 text-red-600'}`}>{translateStatus(t, m.status)}</span>
                   </div>
                   <p className="text-xs text-gray-500">{m.email || '-'}</p>
-                  <p className="text-xs text-gray-400">{m.created_at ? new Date(m.created_at).toLocaleDateString() : '-'}</p>
+                  <p className="text-xs text-gray-400">{m.created_at ? formatLocalizedDate(m.created_at, i18n.language) : '-'}</p>
                   <div className="flex gap-2 pt-1">
                     <Tooltip content={m.status === 'active' ? 'Suspend manager access' : 'Activate manager'}>
                       <button
@@ -262,8 +263,8 @@ export default function ManageAdminsView() {
                         m.status === 'active' ? 'bg-green-100 text-green-600' :
                         m.status === 'suspended' ? 'bg-orange-100 text-orange-600' :
                         'bg-red-100 text-red-600'
-                      }`}>{m.status}</span></td>
-                      <td className="p-4 text-gray-400 text-sm">{m.created_at ? new Date(m.created_at).toLocaleDateString() : '-'}</td>
+                      }`}>{translateStatus(t, m.status)}</span></td>
+                      <td className="p-4 text-gray-400 text-sm">{m.created_at ? formatLocalizedDate(m.created_at, i18n.language) : '-'}</td>
                       <td className="p-4 text-right">
                         <div className="flex items-center justify-end gap-2">
                           <Tooltip content={m.status === 'active' ? 'Suspend manager' : 'Activate manager'}>

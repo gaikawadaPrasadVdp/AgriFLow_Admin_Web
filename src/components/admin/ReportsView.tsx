@@ -27,14 +27,14 @@ const DATE_RANGES = [
 ];
 
 const REPORT_TYPES = [
-  { id: 'farmer_registrations', title: 'Farmer Registrations', icon: <Users size={18} /> },
-  { id: 'seed_purchases', title: 'Seed Purchases', icon: <Sprout size={18} /> },
-  { id: 'grain_sales', title: 'Grain Sales', icon: <Wheat size={18} /> },
-  { id: 'transactions', title: 'Transactions', icon: <Receipt size={18} /> },
-  { id: 'daily_billing', title: 'Daily Billing Report', icon: <Receipt size={18} /> },
-  { id: 'credit_ledger', title: 'Credit Ledger', icon: <Wallet size={18} /> },
-  { id: 'farm_visits', title: 'Farm Visits', icon: <MapPin size={18} /> },
-  { id: 'warehouse_inventory', title: 'Warehouse Inventory', icon: <Warehouse size={18} /> },
+  { id: 'farmer_registrations', titleKey: 'farmer_registrations', title: 'Farmer Registrations', icon: <Users size={18} /> },
+  { id: 'seed_purchases', titleKey: 'seed_purchases', title: 'Seed Purchases', icon: <Sprout size={18} /> },
+  { id: 'grain_sales', titleKey: 'grain_sales', title: 'Grain Sales', icon: <Wheat size={18} /> },
+  { id: 'transactions', titleKey: 'transactions', title: 'Transactions', icon: <Receipt size={18} /> },
+  { id: 'daily_billing', titleKey: 'daily_billing_report', title: 'Daily Billing Report', icon: <Receipt size={18} /> },
+  { id: 'credit_ledger', titleKey: 'credit_ledger', title: 'Credit Ledger', icon: <Wallet size={18} /> },
+  { id: 'farm_visits', titleKey: 'farm_visits', title: 'Farm Visits', icon: <MapPin size={18} /> },
+  { id: 'warehouse_inventory', titleKey: 'warehouse_inventory', title: 'Warehouse Inventory', icon: <Warehouse size={18} /> },
 ];
 
 async function fetchAllPaginated(
@@ -402,7 +402,7 @@ export default function ReportsView() {
 
       {/* Report builder */}
       <div className="section-card">
-        <h3 className="section-title">Daily Reports</h3>
+        <h3 className="section-title">{t('daily_reports', 'Daily Reports')}</h3>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 mb-5">
           {REPORT_TYPES.map(r => (
@@ -412,7 +412,7 @@ export default function ReportsView() {
               className={`flex flex-col items-center gap-1.5 p-3 rounded-xl border text-center transition-all ${reportType === r.id ? 'bg-primary-50 border-primary-400 text-primary-700' : 'border-gray-100 text-gray-500 hover:bg-gray-50'}`}
             >
               {r.icon}
-              <span className="text-[11px] font-semibold leading-tight">{r.title}</span>
+              <span className="text-[11px] font-semibold leading-tight">{t(r.titleKey, r.title)}</span>
             </button>
           ))}
         </div>

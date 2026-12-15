@@ -173,7 +173,7 @@ export default function SuperAdminDashboardLayout({
               </div>
               <div>
                 <h1 className="text-white font-bold text-lg leading-none">{t('app_name', BRAND_NAME)}</h1>
-                <p className="text-white/50 text-xs mt-0.5">Super Admin</p>
+                <p className="text-white/50 text-xs mt-0.5">{t('role_super_admin', 'Super Admin')}</p>
               </div>
             </div>
           </div>
@@ -184,7 +184,7 @@ export default function SuperAdminDashboardLayout({
               </div>
               <div className="overflow-hidden">
                 <p className="text-white text-sm font-semibold truncate">{user?.name}</p>
-                <span className="badge-green text-[10px]">Super Admin</span>
+                <span className="badge-green text-[10px]">{t('role_super_admin', 'Super Admin')}</span>
               </div>
             </div>
           </div>
@@ -216,7 +216,7 @@ export default function SuperAdminDashboardLayout({
               className="sidebar-link w-full text-red-300 hover:text-red-200 hover:bg-red-500/20"
             >
               <LogOut size={18} />
-              <span>Log out</span>
+              <span>{t('logout', 'Log out')}</span>
             </button>
           </div>
         </div>
@@ -278,7 +278,7 @@ export default function SuperAdminDashboardLayout({
             <NotificationCenter />
             <div className="pl-2 border-l border-gray-200 ml-1 hidden sm:block">
               <p className="text-sm font-semibold text-gray-800 truncate max-w-[120px]">{user?.name}</p>
-              <p className="text-xs text-gray-400">Super Admin</p>
+              <p className="text-xs text-gray-400">{t('role_super_admin', 'Super Admin')}</p>
             </div>
           </div>
         </header>

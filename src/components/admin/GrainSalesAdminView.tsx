@@ -1,21 +1,23 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
 import adminService from '@/services/adminService';
+import marketService from '@/services/marketService';
 import { Wheat, Search, CheckCircle, X, Plus, ClipboardCheck, Edit2, IndianRupee } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
 import { ListSkeleton, Modal, PaginationBar, SearchableSelect, SortableTh, TableSkeleton, WorkflowStepper, useModalDialog } from '@/components/ui';
+import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
 
 const GRAIN_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane', 'Turmeric', 'Chili'];
 
 export default function GrainSalesAdminView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const canManageGrainSales =
@@ -64,7 +66,7 @@ export default function GrainSalesAdminView() {
   );
   const [form, setForm] = useState({
     farmer_id: '',
-    grain_type: 'Rice',
+    grain_type: '',
     grade: 'A',
     raw_material_kg: '',
     good_material_kg: '',
@@ -86,6 +88,34 @@ export default function GrainSalesAdminView() {
     enabled: !!user?.id,
   });
   const farmers = Array.isArray(farmersData) ? farmersData : (farmersData?.farmers || []);
+
+  const { data: farmerCrops = [] } = useQuery<any[]>({
+    queryKey: ['admin-crops-for-grain-sales'],
+    queryFn: () => adminService.getCrops({ page_size: 200 }),
+    enabled: !!user?.id,
+    staleTime: 60_000,
+  });
+  const { data: marketRates = [] } = useQuery<any[]>({
+    queryKey: ['admin-market-rates-for-grain-sales'],
+    queryFn: () => marketService.getRates(),
+    enabled: !!user?.id,
+    staleTime: 60_000,
+  });
+  const allCropOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const c of GRAIN_TYPES) {
+      seen.set(c.toLowerCase(), c);
+    }
+    for (const r of marketRates) {
+      const name = String(r?.crop_type || '').trim();
+      if (name && !seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name);
+    }
+    for (const c of farmerCrops) {
+      const name = String(c?.crop_type || '').trim();
+      if (name && !seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name);
+    }
+    return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+  }, [marketRates, farmerCrops]);
 
   const invalidateGrainQueries = () => {
     queryClient.invalidateQueries({ queryKey: ['admin-grain-sales'] });
@@ -227,7 +257,7 @@ export default function GrainSalesAdminView() {
 
   const handleLogCrop = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.farmer_id || !form.raw_material_kg || !form.good_material_kg) {
+    if (!form.farmer_id || !form.grain_type.trim() || !form.raw_material_kg || !form.good_material_kg) {
       return toast.error('Please fill all required fields');
     }
     
@@ -258,7 +288,7 @@ export default function GrainSalesAdminView() {
       }, user?.id);
       toast.success('Crop procurement logged successfully!');
       setShowLogModal(false);
-      setForm({ farmer_id: '', grain_type: 'Rice', grade: 'A', raw_material_kg: '', good_material_kg: '', wastage_kg: '' });
+      setForm({ farmer_id: '', grain_type: '', grade: 'A', raw_material_kg: '', good_material_kg: '', wastage_kg: '' });
       queryClient.invalidateQueries({ queryKey: ['admin-grain-sales'] });
     } catch (err: any) {
       toast.error(err.message || 'Failed to log crop');
@@ -297,7 +327,7 @@ export default function GrainSalesAdminView() {
           <p className="page-subtitle">Review farmer grain offers, log procurement, edit yield, and issue payouts.</p>
         </div>
         <button onClick={() => setShowLogModal(true)} className="btn-primary flex items-center gap-2">
-          <Plus size={16} /> Log Received Crop
+          <Plus size={16} /> {t('log_received_crop', 'Log Received Crop')}
         </button>
       </div>
 
@@ -309,7 +339,7 @@ export default function GrainSalesAdminView() {
         <div className="tab-nav scroll-snap-x mb-0 flex-shrink-0 overflow-x-auto">
           {statusTabs.map(s => (
             <button key={s} className={`tab-btn scroll-snap-item capitalize ${filter === s ? 'active' : ''}`} onClick={() => { setFilter(s); resetPage(); }}>
-              {s}
+              {translateStatus(t, s)}
               {statusCounts[s] > 0 && (
                 <span className={`ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${filter === s ? 'bg-white/30 text-white' : 'bg-gray-200 text-gray-600'}`}>
                   {statusCounts[s]}
@@ -341,7 +371,7 @@ export default function GrainSalesAdminView() {
                   <p className="font-semibold text-gray-800 text-sm">{s.farmer_name}</p>
                   <p className="text-xs text-gray-500 mt-0.5">{s.grain_type} · Grade {s.grade} {s.farmer_phone ? `· ${s.farmer_phone}` : ''}</p>
                 </div>
-                <span className={`badge ${statusBadge(s.status)}`}>{s.status}</span>
+                <span className={`badge ${statusBadge(s.status)}`}>{translateStatus(t, s.status)}</span>
               </div>
               <div className="flex justify-between text-xs text-gray-500">
                 <span>{kgToQuintals(s.good_material_kg || s.raw_material_kg, 4)} Quintals {s.good_material_kg > 0 ? 'good' : 'offered'}</span>
@@ -373,7 +403,7 @@ export default function GrainSalesAdminView() {
             <thead><tr>
               <th>{t("farmer")}</th>
               <SortableTh label={t("grain_grade")} column="grain_type" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-              <SortableTh label="Good Qty (Quintals)" column="good_material_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <SortableTh label={t("good_qty_quintals", "Good Qty (Quintals)")} column="good_material_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
               <SortableTh label={t("est_amount")} column="total_amount" currentSort={sort} currentOrder={order} onSort={toggleSort} />
               <SortableTh label={t("status")} column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
               <SortableTh label={t("date")} column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
@@ -410,8 +440,8 @@ export default function GrainSalesAdminView() {
                         {s.good_material_kg === 0 && s.raw_material_kg > 0 && <span className="ml-1 text-[10px] text-gray-400">(offered)</span>}
                       </td>
                       <td className="font-bold">₹{(s.total_amount || 0).toLocaleString('en-IN')}</td>
-                      <td><span className={`badge ${statusBadge(s.status)}`}>{s.status}</span></td>
-                      <td className="text-xs">{new Date(s.created_at).toLocaleDateString('en-IN')}</td>
+                      <td><span className={`badge ${statusBadge(s.status)}`}>{translateStatus(t, s.status)}</span></td>
+                      <td className="text-xs">{formatLocalizedDate(s.created_at, i18n.language)}</td>
                       <td onClick={e => e.stopPropagation()}>
                         <div className="flex gap-1.5 items-center flex-wrap">
                           {canManageGrainSales && (s.status === 'pending' || s.status === 'received') && (
@@ -431,11 +461,11 @@ export default function GrainSalesAdminView() {
                           )}
                           {s.status === 'paid' && (
                             <span className="text-xs text-blue-600 font-semibold bg-blue-50 px-2 py-1 rounded flex items-center gap-1">
-                              <CheckCircle size={12} /> Paid
+                              <CheckCircle size={12} /> {translateStatus(t, 'paid')}
                             </span>
                           )}
                           {s.status === 'rejected' && (
-                            <span className="text-xs text-red-600 font-semibold bg-red-50 px-2 py-1 rounded">Rejected</span>
+                            <span className="text-xs text-red-600 font-semibold bg-red-50 px-2 py-1 rounded">{translateStatus(t, 'rejected')}</span>
                           )}
                         </div>
                       </td>
@@ -471,6 +501,7 @@ export default function GrainSalesAdminView() {
                   ariaLabel="Select Farmer"
                   value={form.farmer_id}
                   placeholder={farmersLoading ? 'Loading farmers...' : '-- Select Farmer --'}
+                  emptyOptionLabel="-- Select Farmer --"
                   searchPlaceholder="Search farmer by name or phone..."
                   options={farmers.filter((f: any) => f.status === 'active').map((f: any) => ({
                     value: String(f.id),
@@ -487,10 +518,11 @@ export default function GrainSalesAdminView() {
                     ariaLabel="Select Crop Type"
                     value={form.grain_type}
                     placeholder="-- Select or type crop --"
+                    emptyOptionLabel="-- Empty / Clear --"
                     searchPlaceholder="Search crop type..."
                     allowCustom
                     customPlaceholder="Type custom crop & press Enter..."
-                    options={GRAIN_TYPES.map((g) => ({ value: g, label: g }))}
+                    options={allCropOptions.map((g) => ({ value: g, label: g }))}
                     onChange={(val) => setForm(f => ({ ...f, grain_type: val }))}
                   />
                 </div>

@@ -13,6 +13,7 @@ import {
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { GridSkeleton, PaginationBar, SearchableSelect, useModalDialog } from '@/components/ui';
+import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
 import FieldError from '@/components/shared/FieldError';
 import { usePagination } from '@/hooks/usePagination';
 
@@ -169,7 +170,7 @@ function DaysChip({ dateStr }: { dateStr: string }) {
 }
 
 export default function FarmVisitsView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -842,7 +843,7 @@ export default function FarmVisitsView() {
         ) : (
           filtered.map((v: any) => {
             const isCompleted = v.status === 'completed';
-            const dateLabel = isCompleted ? 'Visited on' : 'Scheduled for';
+            const dateLabel = isCompleted ? t('visited_on', 'Visited on') : t('scheduled_for', 'Scheduled for');
             const dateValue = isCompleted ? (v.actual_date || v.scheduled_date) : v.scheduled_date;
             const { notes, photos, location } = parseVisitContent(v);
             return (
@@ -851,13 +852,13 @@ export default function FarmVisitsView() {
                   {/* Top status & month row */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={`badge ${statusBadge(v.status)}`}>{formatVisitStatus(v.status)}</span>
+                      <span className={`badge ${statusBadge(v.status)}`}>{translateStatus(t, v.status)}</span>
                       {(v.status === 'scheduled' || v.status === 'pending_review' || v.status === 'pending') && v.scheduled_date && (
                         <DaysChip dateStr={v.scheduled_date} />
                       )}
                     </div>
                     <span className="text-xs font-semibold text-gray-600 bg-gray-100 px-2.5 py-0.5 rounded-full whitespace-nowrap">
-                      Month {v.visit_month}
+                      {t('month', 'Month')} {v.visit_month}
                     </span>
                   </div>
 
@@ -883,18 +884,16 @@ export default function FarmVisitsView() {
                   {/* Crop & Date compact summary */}
                   <div className="bg-primary-50/70 px-3 py-2.5 rounded-xl border border-primary-100 text-xs space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-gray-500">{t('crop', 'Crop')}</span>
+                      <span className="text-gray-500">{t('crop_label', 'Crop')}</span>
                       <span className={`font-semibold ${v.crop_type ? 'text-gray-800' : 'text-gray-400 italic'}`}>
-                        {v.crop_type || 'Crop not specified'}
+                        {v.crop_type || t('crop_not_specified', 'Crop not specified')}
                       </span>
                     </div>
                     {dateValue && (
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-gray-500">{dateLabel}</span>
                         <span className={`font-semibold ${isCompleted ? 'text-green-700' : 'text-blue-700'}`}>
-                          {new Date(dateValue).toLocaleDateString('en-IN', {
-                            day: 'numeric', month: 'short', year: 'numeric'
-                          })}
+                          {formatLocalizedDate(dateValue, i18n.language)}
                         </span>
                       </div>
                     )}
@@ -926,7 +925,7 @@ export default function FarmVisitsView() {
                         )}
                         {photos.length > 0 && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-medium">
-                            <ImageIcon size={11} /> {photos.length} photo{photos.length > 1 ? 's' : ''}
+                            <ImageIcon size={11} /> {photos.length} {photos.length > 1 ? t('photos_plural', 'photos') : t('photo_singular', 'photo')}
                           </span>
                         )}
                         {location && (
@@ -945,7 +944,7 @@ export default function FarmVisitsView() {
                 {/* Consistent Card Footer */}
                 <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-gray-400 truncate">
-                    {v.manager_name ? `Manager: ${v.manager_name}` : 'Unassigned'}
+                    {v.manager_name ? `${t('manager_colon', 'Manager:')} ${v.manager_name}` : t('unassigned', 'Unassigned')}
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     {(v.status === 'scheduled' || v.status === 'pending_review' || v.status === 'pending') &&

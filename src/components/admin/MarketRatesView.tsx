@@ -201,10 +201,10 @@ export default function MarketRatesView() {
           }}
           className="input-field w-full sm:w-44 py-2 text-xs flex-shrink-0"
         >
-          <option value="crop:asc">Sort: Crop (A-Z)</option>
-          <option value="crop:desc">Sort: Crop (Z-A)</option>
-          <option value="price:asc">Sort: Price (Low-High)</option>
-          <option value="price:desc">Sort: Price (High-Low)</option>
+          <option value="crop:asc">{t('sort_crop_az', 'Sort: Crop (A-Z)')}</option>
+          <option value="crop:desc">{t('sort_crop_za', 'Sort: Crop (Z-A)')}</option>
+          <option value="price:asc">{t('sort_price_low', 'Sort: Price (Low-High)')}</option>
+          <option value="price:desc">{t('sort_price_high', 'Sort: Price (High-Low)')}</option>
         </select>
       </div>
 

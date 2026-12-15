@@ -14,6 +14,7 @@ import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip, ListSkeleton, useModalDialog } from '@/components/ui';
+import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
 
 function extractBillingBreakdown(tx: any) {
@@ -430,8 +431,8 @@ export default function BillingView() {
       </div>
 
       <div className="glass-card p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <div className="tab-nav mb-0 flex-shrink-0">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
+          <div className="tab-nav mb-0 flex-shrink-0 overflow-x-auto max-w-full whitespace-nowrap">
             {[
               { id: 'all', label: t('all') },
               { id: 'pending', label: t('pending') },
@@ -448,12 +449,12 @@ export default function BillingView() {
               </button>
             ))}
           </div>
-          <div className="relative w-full sm:w-64">
+          <div className="relative w-full lg:w-64 flex-shrink-0">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               value={search}
               onChange={e => { setSearch(e.target.value); resetPage(); }}
-              placeholder="Search by farmer or invoice..."
+              placeholder={t('search_billing_placeholder', 'Search by farmer or invoice...')}
               className="input-field pl-8 py-1.5 text-xs"
             />
           </div>
@@ -465,14 +466,14 @@ export default function BillingView() {
             <ListSkeleton rows={4} />
           ) : filteredTx.length === 0 ? (
             <div className="text-center py-8 text-gray-400 text-sm space-y-2">
-              <p>No billing transactions found.</p>
+              <p>{t('no_billing_transactions', 'No billing transactions found.')}</p>
               {(search || activeTab !== 'all') && (
                 <button
                   type="button"
                   onClick={() => { setSearch(''); setActiveTab('all'); resetPage(); }}
                   className="text-xs font-semibold text-primary-600 hover:underline"
                 >
-                  Clear filters
+                  {t('clear_filters', 'Clear filters')}
                 </button>
               )}
             </div>
@@ -488,7 +489,7 @@ export default function BillingView() {
                       <p className="font-medium text-gray-700 text-sm">{custName}</p>
                     </div>
                     <span className={`badge ${tx.status === 'completed' ? 'badge-green' : tx.status === 'failed' ? 'badge-red' : 'badge-yellow'}`}>
-                      {tx.status}
+                      {translateStatus(t, tx.status)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs text-gray-500">
@@ -571,23 +572,23 @@ export default function BillingView() {
                   </td>
                 </tr>
               ) : (
-                filteredTx.map((t: any) => {
-                  const custName = t.farmer_name || t.description?.split(' - ')?.[1]?.split(' (')?.[0] || 'Farmer';
-                  const inv = t.invoice_number || `INV-${String(t.id || '').slice(0, 8)}`;
+                filteredTx.map((tx: any) => {
+                  const custName = tx.farmer_name || tx.description?.split(' - ')?.[1]?.split(' (')?.[0] || 'Farmer';
+                  const inv = tx.invoice_number || `INV-${String(tx.id || '').slice(0, 8)}`;
                   return (
-                    <tr key={t.id}>
+                    <tr key={tx.id}>
                       <td className="font-bold text-gray-800">{inv}</td>
                       <td>
                         <p className="font-medium text-gray-700">{custName}</p>
-                        <p className="text-[10px] text-gray-400">{new Date(t.created_at).toLocaleDateString('en-IN')}</p>
+                        <p className="text-[10px] text-gray-400">{formatLocalizedDate(tx.created_at, i18n.language)}</p>
                       </td>
-                      <td className="capitalize text-gray-600">{(t.reference_type || 'ledger').replace('_', ' ')}</td>
-                      <td className={`font-semibold tabular-nums ${t.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
-                        {t.direction === 'credit' ? '+' : '-'} ₹{parseFloat(t.amount || 0).toLocaleString('en-IN')}
+                      <td className="capitalize text-gray-600">{(tx.reference_type || 'ledger').replace('_', ' ')}</td>
+                      <td className={`font-semibold tabular-nums ${tx.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
+                        {tx.direction === 'credit' ? '+' : '-'} ₹{parseFloat(tx.amount || 0).toLocaleString('en-IN')}
                       </td>
                       <td>
-                        <span className={`badge ${t.status === 'completed' ? 'badge-green' : t.status === 'failed' ? 'badge-red' : 'badge-yellow'}`}>
-                          {t.status}
+                        <span className={`badge ${tx.status === 'completed' ? 'badge-green' : tx.status === 'failed' ? 'badge-red' : 'badge-yellow'}`}>
+                          {translateStatus(t, tx.status)}
                         </span>
                       </td>
                       <td>
@@ -595,7 +596,7 @@ export default function BillingView() {
                           <Tooltip content="Preview bill">
                             <button
                               type="button"
-                              onClick={() => setPreviewTx(t)}
+                              onClick={() => setPreviewTx(tx)}
                               aria-label={`Preview invoice ${inv}`}
                               className="p-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 transition-all"
                             >
@@ -605,7 +606,7 @@ export default function BillingView() {
                           <Tooltip content="Download PDF receipt">
                             <button
                               type="button"
-                              onClick={() => handleDownloadPdf(t)}
+                              onClick={() => handleDownloadPdf(tx)}
                               aria-label={`Download PDF ${inv}`}
                               className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 transition-all"
                             >
@@ -615,21 +616,21 @@ export default function BillingView() {
                           <Tooltip content="Print invoice">
                             <button
                               type="button"
-                              onClick={() => handlePrintInvoice(t)}
+                              onClick={() => handlePrintInvoice(tx)}
                               aria-label={`Print invoice ${inv}`}
                               className="p-1.5 rounded-lg bg-gray-100 hover:bg-primary-50 text-gray-500 hover:text-primary-600 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                             >
                               <Printer size={13} />
                             </button>
                           </Tooltip>
-                          {isSuperAdmin && t.status === 'pending' && (
+                          {isSuperAdmin && tx.status === 'pending' && (
                             <button
                               type="button"
-                              onClick={() => setConfirmPayTx(t)}
-                              disabled={payingId === t.id}
+                              onClick={() => setConfirmPayTx(tx)}
+                              disabled={payingId === tx.id}
                               className="px-2 py-1 rounded-lg bg-green-600 text-white text-[11px] font-semibold hover:bg-green-700 disabled:opacity-50"
                             >
-                              {payingId === t.id ? '...' : 'Mark Paid'}
+                              {payingId === tx.id ? '...' : 'Mark Paid'}
                             </button>
                           )}
                         </div>

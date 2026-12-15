@@ -10,12 +10,13 @@ import toast from 'react-hot-toast';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { kgToQuintals } from '@/utils/units';
 import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, Tooltip, useModalDialog } from '@/components/ui';
+import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
 export default function SeedPurchasesView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
@@ -169,11 +170,11 @@ export default function SeedPurchasesView() {
       <div className="flex flex-col sm:flex-row gap-3 mb-5">
         <div className="relative flex-1">
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder="Search by farmer, seed or invoice..." className="input-field pl-10" />
+          <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder={t('search_seed_purchases_placeholder', 'Search by farmer, seed or invoice...')} className="input-field pl-10" />
         </div>
         <div className="tab-nav mb-0 flex-shrink-0">
           {['all', 'paid', 'pending', 'failed'].map(s => (
-            <button key={s} className={`tab-btn capitalize ${statusFilter === s ? 'active' : ''}`} onClick={() => { setStatusFilter(s); resetPage(); }}>{s}</button>
+            <button key={s} className={`tab-btn capitalize ${statusFilter === s ? 'active' : ''}`} onClick={() => { setStatusFilter(s); resetPage(); }}>{translateStatus(t, s)}</button>
           ))}
         </div>
       </div>
@@ -182,7 +183,7 @@ export default function SeedPurchasesView() {
         {/* Mobile cards */}
         <div className="sm:hidden divide-y divide-gray-100">
           {loading ? <ListSkeleton rows={4} />
-            : filtered.length === 0 ? <p className="text-center py-10 text-gray-400 text-sm">No seed purchases found</p>
+            : filtered.length === 0 ? <p className="text-center py-10 text-gray-400 text-sm">{t('no_seed_purchases', 'No seed purchases found')}</p>
             : filtered.map((p: any) => (
               <div key={p.id} className="p-4 cursor-pointer" onClick={() => setSelectedPurchase(p)}>
                 <div className="flex justify-between items-start mb-1">
@@ -190,10 +191,10 @@ export default function SeedPurchasesView() {
                     <p className="font-semibold text-gray-800">{p.farmer_name}</p>
                     <p className="text-xs text-gray-500">{p.seed_name} · {kgToQuintals(p.quantity_kg, 2)} Qtl</p>
                   </div>
-                  <span className={`badge ${statusBadge(p.payment_status)}`}>{p.payment_status}</span>
+                  <span className={`badge ${statusBadge(p.payment_status)}`}>{translateStatus(t, p.payment_status)}</span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-gray-400">{p.created_at ? new Date(p.created_at).toLocaleDateString('en-IN') : '-'}</span>
+                  <span className="text-xs text-gray-400">{p.created_at ? formatLocalizedDate(p.created_at, i18n.language) : '-'}</span>
                   <span className="font-bold text-gray-900">₹{parseFloat(p.total_amount || 0).toLocaleString()}</span>
                 </div>
               </div>
@@ -220,14 +221,14 @@ export default function SeedPurchasesView() {
               ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="text-center py-10 text-gray-400">
-                    <p>No seed purchases found</p>
+                    <p>{t('no_seed_purchases', 'No seed purchases found')}</p>
                     {(search || statusFilter !== 'all') && (
                       <button
                         type="button"
                         onClick={() => { setSearch(''); setStatusFilter('all'); resetPage(); }}
                         className="mt-2 text-xs font-semibold text-primary-600 hover:underline"
                       >
-                        Clear filters
+                        {t('clear_filters', 'Clear filters')}
                       </button>
                     )}
                   </td>
@@ -251,11 +252,11 @@ export default function SeedPurchasesView() {
                   <td>{kgToQuintals(p.quantity_kg, 2)}</td>
                   <td className="font-semibold">₹{p.price_per_kg}</td>
                   <td className="font-bold text-gray-900">₹{parseFloat(p.total_amount || 0).toLocaleString()}</td>
-                  <td><span className={`badge ${statusBadge(p.payment_status)}`}>{p.payment_status}</span></td>
-                  <td className="text-xs">{p.created_at ? new Date(p.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}</td>
+                  <td><span className={`badge ${statusBadge(p.payment_status)}`}>{translateStatus(t, p.payment_status)}</span></td>
+                  <td className="text-xs">{p.created_at ? formatLocalizedDate(p.created_at, i18n.language) : '-'}</td>
                   <td>
                     <div className="flex gap-1">
-                      <Tooltip content="Download Invoice">
+                      <Tooltip content={t('download_invoice', 'Download Invoice')}>
                         <button
                           type="button"
                           onClick={() => downloadInvoice(p)}

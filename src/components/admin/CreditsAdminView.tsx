@@ -11,6 +11,7 @@ import toast from 'react-hot-toast';
 import FieldError from '@/components/shared/FieldError';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, useModalDialog } from '@/components/ui';
+import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
 
 function escapeHtml(val: unknown): string {
@@ -126,7 +127,7 @@ function buildInvoiceHtml(tx: any): string {
 }
 
 export default function CreditsAdminView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'super_admin' || user?.role === 'admin';
   const queryClient = useQueryClient();
@@ -338,7 +339,7 @@ export default function CreditsAdminView() {
           <input
             value={search}
             onChange={e => { setSearch(e.target.value); resetPage(); }}
-            placeholder="Search by farmer, phone, invoice, or reason..."
+            placeholder={t('search_credits_placeholder', 'Search by farmer, phone, invoice, or reason...')}
             className="input-field pl-10"
           />
         </div>
@@ -413,12 +414,12 @@ export default function CreditsAdminView() {
           <table className="data-table">
             <thead>
               <tr>
-                <SortableTh label="Date" column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-                <th>Farmer</th>
-                <SortableTh label="Amount" column="amount" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-                <SortableTh label="Type" column="direction" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-                <SortableTh label="Status" column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-                <th>Reason / Description</th>
+                <SortableTh label={t('date', 'Date')} column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <th>{t('farmer', 'Farmer')}</th>
+                <SortableTh label={t('amount', 'Amount')} column="amount" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label={t('type_label', 'Type')} column="direction" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label={t('status', 'Status')} column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <th>{t('reason_description', 'Reason / Description')}</th>
                 <th></th>
               </tr>
             </thead>
@@ -451,7 +452,7 @@ export default function CreditsAdminView() {
                     onClick={() => setReceiptTx(tx)}
                     className="cursor-pointer hover:bg-gray-50 transition-colors"
                   >
-                    <td className="text-sm">{new Date(tx.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+                    <td className="text-sm">{formatLocalizedDate(tx.created_at, i18n.language)}</td>
                     <td>
                       <div className="font-semibold text-gray-800">{tx.farmer_name}</div>
                       <div className="text-xs text-gray-500">{tx.phone}</div>
@@ -461,12 +462,12 @@ export default function CreditsAdminView() {
                     </td>
                     <td>
                       <span className={`px-2 py-1 text-xs font-semibold rounded ${tx.direction === 'credit' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
-                        {tx.direction === 'credit' ? 'Credit' : 'Debit'}
+                        {translateStatus(t, tx.direction)}
                       </span>
                     </td>
                     <td>
                       <span className={`px-2 py-1 text-xs font-semibold rounded ${tx.status === 'completed' ? 'bg-blue-50 text-blue-700' : tx.status === 'failed' ? 'bg-red-50 text-red-700' : 'bg-yellow-50 text-yellow-700'}`}>
-                        {tx.status}
+                        {translateStatus(t, tx.status)}
                       </span>
                     </td>
                     <td className="text-sm max-w-xs truncate text-gray-700" title={tx.description}>
