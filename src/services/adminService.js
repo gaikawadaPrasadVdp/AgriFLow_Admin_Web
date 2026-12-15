@@ -37,23 +37,29 @@ export const adminService = {
   async getDashboard() {
     const [dashRes, revenueSeries, whRes, txRes, farmersRes] = await Promise.all([
       apiClient.get(API_ENDPOINTS.ADMIN.DASHBOARD),
-      this.getMonthlyRevenueSeries(),
-      apiClient.get(API_ENDPOINTS.WAREHOUSES.LIST_CREATE),
-      apiClient.get(API_ENDPOINTS.TRANSACTIONS.LIST, { page: 1, page_size: 5 }),
-      apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 })
+      this.getMonthlyRevenueSeries().catch(() => []),
+      apiClient.get(API_ENDPOINTS.WAREHOUSES.LIST_CREATE).catch(() => []),
+      apiClient.get(API_ENDPOINTS.TRANSACTIONS.LIST, { page: 1, page_size: 5 }).catch(() => []),
+      apiClient.get(API_ENDPOINTS.FARMERS.LIST_CREATE, { page_size: 100 }).catch(() => []),
     ]);
     const data = dashRes?.data || dashRes || {};
-    const rawWh = Array.isArray(whRes) ? whRes : (whRes?.data || []);
-    const warehouses = (Array.isArray(rawWh) ? rawWh : (rawWh?.warehouses || [])).map((w) => ({
+    const toArray = (res, nestedKey) => {
+      if (Array.isArray(res)) return res;
+      if (Array.isArray(res?.items)) return res.items;
+      if (nestedKey && Array.isArray(res?.[nestedKey])) return res[nestedKey];
+      if (Array.isArray(res?.data)) return res.data;
+      if (Array.isArray(res?.data?.items)) return res.data.items;
+      if (nestedKey && Array.isArray(res?.data?.[nestedKey])) return res.data[nestedKey];
+      return [];
+    };
+    const warehouses = toArray(whRes, 'warehouses').map((w) => ({
       ...w,
       total_capacity_kg: parseFloat(w.total_capacity_kg || w.capacity || 0),
       current_load_kg: parseFloat(w.current_load_kg || 0),
     }));
-    const rawFarmers = Array.isArray(farmersRes) ? farmersRes : (farmersRes?.data || []);
-    const farmerList = Array.isArray(rawFarmers) ? rawFarmers : (rawFarmers?.farmers || []);
+    const farmerList = toArray(farmersRes, 'farmers');
     const farmerMap = new Map(farmerList.map((f) => [f.id, f]));
-    const rawTx = Array.isArray(txRes) ? txRes : (txRes?.data || []);
-    const recentTx = rawTx.map((tx) => ({
+    const recentTx = toArray(txRes, 'transactions').map((tx) => ({
       ...tx,
       farmer_name: tx.farmer_name || farmerMap.get(tx.farmer_id)?.name || 'Farmer',
     }));
@@ -61,7 +67,7 @@ export const adminService = {
       ...data,
       warehouses,
       recentTx,
-      monthlySales: revenueSeries
+      monthlySales: Array.isArray(revenueSeries) ? revenueSeries : [],
     };
   },
 

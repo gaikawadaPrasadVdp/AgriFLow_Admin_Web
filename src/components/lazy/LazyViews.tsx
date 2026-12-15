@@ -9,14 +9,8 @@ import { DashboardSkeleton } from '@/components/ui/Skeleton';
 
 const DashboardFallback = () => <DashboardSkeleton />;
 
-export const LazySuperAdminDashboardView = dynamic(
-  () => import('@/components/superadmin/SuperAdminDashboardView'),
-  { loading: DashboardFallback }
-);
-export const LazyDashboardView = dynamic(
-  () => import('@/components/admin/DashboardView'),
-  { loading: DashboardFallback }
-);
+export { default as LazySuperAdminDashboardView } from '@/components/superadmin/SuperAdminDashboardView';
+export { default as LazyDashboardView } from '@/components/admin/DashboardView';
 export const LazyReportsView = dynamic(
   () => import('@/components/admin/ReportsView'),
   { loading: DashboardFallback }
