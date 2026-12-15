@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
@@ -28,6 +28,7 @@ export default function MarketRatesView() {
   const [deleteTargetCrop, setDeleteTargetCrop] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState({ crop_type: 'Rice' });
+  const [customCrop, setCustomCrop] = useState('');
   const [bulkPrices, setBulkPrices] = useState<Record<'A' | 'B' | 'C', string>>({ A: '', B: '', C: '' });
   const [rateErrors, setRateErrors] = useState<Record<string, string | null>>({});
 
@@ -42,9 +43,31 @@ export default function MarketRatesView() {
     ...CACHE_TIMES.LONG
   });
 
+  const { data: serverCropTypes = [] } = useQuery<string[]>({
+    queryKey: ['admin-market-crop-types'],
+    queryFn: () => marketService.getCropTypes(),
+    enabled: !!user,
+    ...CACHE_TIMES.LONG
+  });
+
+  const allCropOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    const add = (raw?: string | null) => {
+      const trimmed = (raw || '').trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) seen.set(key, trimmed);
+    };
+    CROP_TYPES.forEach(add);
+    serverCropTypes.forEach(add);
+    rates.forEach((r: any) => add(r?.crop_type));
+    return Array.from(seen.values()).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  }, [serverCropTypes, rates]);
+
   const openAdd = () => {
     setEditingCrop(null);
-    setForm({ crop_type: 'Rice' });
+    setForm({ crop_type: allCropOptions[0] || 'Rice' });
+    setCustomCrop('');
     setBulkPrices({ A: '', B: '', C: '' });
     setRateErrors({});
     setShowModal(true);
@@ -84,6 +107,10 @@ export default function MarketRatesView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editingCrop && form.crop_type === '__OTHER__' && !customCrop.trim()) {
+      toast.error('Please enter a crop name');
+      return;
+    }
     const nextErrors: Record<string, string | null> = {};
     for (const g of GRADES) {
       const val = (bulkPrices[g] ?? '').trim();
@@ -105,7 +132,7 @@ export default function MarketRatesView() {
     try {
       await marketService.setRatesBulk(
         GRADES.map(g => ({
-          crop_type: editingCrop || form.crop_type,
+          crop_type: editingCrop || (form.crop_type === '__OTHER__' ? customCrop.trim() : form.crop_type),
           grade: g,
           price_per_kg: parseFloat(bulkPrices[g]),
           effective_date: today,
@@ -261,9 +288,22 @@ export default function MarketRatesView() {
                 {editingCrop ? (
                   <input type="text" value={editingCrop} disabled className="input-field bg-gray-100 text-gray-700" />
                 ) : (
-                  <select value={form.crop_type} onChange={e => setForm(f => ({ ...f, crop_type: e.target.value }))} className="input-field min-h-[42px] py-2 leading-normal">
-                    {CROP_TYPES.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  <div className="space-y-2">
+                    <select value={form.crop_type} onChange={e => setForm(f => ({ ...f, crop_type: e.target.value }))} className="input-field min-h-[42px] py-2 leading-normal">
+                      {allCropOptions.map(c => <option key={c} value={c}>{c}</option>)}
+                      <option value="__OTHER__">Other (Enter crop name)</option>
+                    </select>
+                    {form.crop_type === '__OTHER__' && (
+                      <input
+                        type="text"
+                        value={customCrop}
+                        onChange={e => setCustomCrop(e.target.value)}
+                        placeholder="Enter crop name (e.g. Turmeric, Red Gram)..."
+                        className="input-field"
+                        required
+                      />
+                    )}
+                  </div>
                 )}
               </div>
               <div className="space-y-3">

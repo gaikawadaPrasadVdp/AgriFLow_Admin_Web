@@ -7,6 +7,15 @@ export const marketService = {
     return Array.isArray(res) ? res : res?.data || [];
   },
 
+  async getCropTypes() {
+    try {
+      const res = await apiClient.get('/market-rates/crop-types');
+      return Array.isArray(res) ? res : res?.data || [];
+    } catch {
+      return [];
+    }
+  },
+
   async setRate(rateData, adminId) {
     const { crop_type, grade, price_per_kg, effective_date } = rateData;
     return await apiClient.post(API_ENDPOINTS.MARKET_RATES.LIST_CREATE, {
