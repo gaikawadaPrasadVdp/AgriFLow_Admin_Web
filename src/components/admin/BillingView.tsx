@@ -105,7 +105,7 @@ export default function BillingView() {
   });
   const { data: summaryTxResult } = useQuery<any>({
     queryKey: ['admin-billing-summary'],
-    queryFn: () => ledgerService.getTransactionsPaginated({ page: 1, page_size: 200, sort: 'created_at', order: 'desc' }),
+    queryFn: () => ledgerService.getTransactionsPaginated({ page: 1, page_size: 100, sort: 'created_at', order: 'desc' }),
     enabled: isSuperAdmin,
     refetchOnMount: 'always',
   });
