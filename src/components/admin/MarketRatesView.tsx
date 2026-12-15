@@ -5,12 +5,13 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
 import marketService from '@/services/marketService';
+import adminService from '@/services/adminService';
 import { CACHE_TIMES } from '@/lib/queryConfig';
 import { TrendingUp, Plus, X, CheckCircle, Edit, Trash2, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
 import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
-import { ConfirmDialog, GridSkeleton, PaginationBar, Tooltip, useModalDialog } from '@/components/ui';
+import { ConfirmDialog, GridSkeleton, PaginationBar, SearchableSelect, Tooltip, useModalDialog } from '@/components/ui';
 import { usePagination, paginateArray } from '@/hooks/usePagination';
 
 const CROP_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane', 'Turmeric', 'Chili'];
@@ -50,6 +51,13 @@ export default function MarketRatesView() {
     ...CACHE_TIMES.LONG
   });
 
+  const { data: farmerCropsData } = useQuery<any>({
+    queryKey: ['admin-farmer-crops-for-rates'],
+    queryFn: () => adminService.getCrops({ page_size: 200 }).catch(() => []),
+    enabled: !!user,
+    ...CACHE_TIMES.LONG
+  });
+
   const allCropOptions = useMemo(() => {
     const seen = new Map<string, string>();
     const add = (raw?: string | null) => {
@@ -60,9 +68,11 @@ export default function MarketRatesView() {
     };
     CROP_TYPES.forEach(add);
     serverCropTypes.forEach(add);
+    const farmerCrops = Array.isArray(farmerCropsData) ? farmerCropsData : (farmerCropsData?.items || farmerCropsData?.data || []);
+    farmerCrops.forEach((c: any) => add(c?.crop_type || c?.crop_name));
     rates.forEach((r: any) => add(r?.crop_type));
     return Array.from(seen.values()).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
-  }, [serverCropTypes, rates]);
+  }, [serverCropTypes, farmerCropsData, rates]);
 
   const openAdd = () => {
     setEditingCrop(null);
@@ -107,11 +117,11 @@ export default function MarketRatesView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingCrop && form.crop_type === '__OTHER__' && !customCrop.trim()) {
-      toast.error('Please enter a crop name');
-      return;
-    }
+    const resolvedCrop = editingCrop || form.crop_type.trim();
     const nextErrors: Record<string, string | null> = {};
+    if (!resolvedCrop) {
+      nextErrors.crop_type = 'Please select or enter a crop type';
+    }
     for (const g of GRADES) {
       const val = (bulkPrices[g] ?? '').trim();
       if (!val) {
@@ -122,9 +132,11 @@ export default function MarketRatesView() {
       }
     }
     if (Object.values(nextErrors).some(Boolean)) {
-      nextErrors.bulk = 'All 3 grades (Grade A, Grade B, and Grade C) prices are required';
+      if (nextErrors.A || nextErrors.B || nextErrors.C) {
+        nextErrors.bulk = 'All 3 grades (Grade A, Grade B, and Grade C) prices are required';
+      }
       setRateErrors(nextErrors);
-      toast.error('Please enter valid prices for all 3 grades (A, B, and C)');
+      toast.error(nextErrors.crop_type || 'Please enter valid prices for all 3 grades (A, B, and C)');
       return;
     }
     setRateErrors({});
@@ -132,7 +144,7 @@ export default function MarketRatesView() {
     try {
       await marketService.setRatesBulk(
         GRADES.map(g => ({
-          crop_type: editingCrop || (form.crop_type === '__OTHER__' ? customCrop.trim() : form.crop_type),
+          crop_type: resolvedCrop,
           grade: g,
           price_per_kg: parseFloat(bulkPrices[g]),
           effective_date: today,
@@ -288,22 +300,25 @@ export default function MarketRatesView() {
                 {editingCrop ? (
                   <input type="text" value={editingCrop} disabled className="input-field bg-gray-100 text-gray-700" />
                 ) : (
-                  <div className="space-y-2">
-                    <select value={form.crop_type} onChange={e => setForm(f => ({ ...f, crop_type: e.target.value }))} className="input-field min-h-[42px] py-2 leading-normal">
-                      {allCropOptions.map(c => <option key={c} value={c}>{c}</option>)}
-                      <option value="__OTHER__">Other (Enter crop name)</option>
-                    </select>
-                    {form.crop_type === '__OTHER__' && (
-                      <input
-                        type="text"
-                        value={customCrop}
-                        onChange={e => setCustomCrop(e.target.value)}
-                        placeholder="Enter crop name (e.g. Turmeric, Red Gram)..."
-                        className="input-field"
-                        required
-                      />
-                    )}
-                  </div>
+                  <>
+                    <SearchableSelect
+                      ariaLabel="Select Crop Type"
+                      value={form.crop_type}
+                      placeholder="-- Select or enter crop --"
+                      emptyOptionLabel="-- Empty / Clear --"
+                      searchPlaceholder="Search farmer & market crops..."
+                      allowCustom
+                      customPlaceholder="Type custom crop name & press Enter..."
+                      hasError={Boolean(rateErrors.crop_type)}
+                      options={allCropOptions.map((c) => ({ value: c, label: c }))}
+                      onChange={(val) => {
+                        setForm(f => ({ ...f, crop_type: val }));
+                        setCustomCrop('');
+                        if (rateErrors.crop_type) setRateErrors(prev => ({ ...prev, crop_type: null }));
+                      }}
+                    />
+                    <FieldError error={rateErrors.crop_type} />
+                  </>
                 )}
               </div>
               <div className="space-y-3">

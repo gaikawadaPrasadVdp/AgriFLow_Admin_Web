@@ -245,16 +245,17 @@ export default function NotificationCenter() {
   };
 
   const handleNotifClick = async (notif) => {
-    setSelectedNotif(notif);
     setIsOpen(false);
     if (!notif.is_read) {
       markOneRead(notif.id);
     }
     const targetRoute = resolveNotificationRoute(notif);
-    if (targetRoute && !['farmer', 'user', 'bank_request', 'bank_change_request', 'booking_slot', 'seed_purchase', 'grain_sale'].includes(notif.reference_type)) {
+    if (targetRoute) {
       setSelectedNotif(null);
       router.push(targetRoute);
+      return;
     }
+    setSelectedNotif(notif);
   };
 
   return (

@@ -487,13 +487,17 @@ export const adminService = {
     };
   },
 
-  async updateSeedPurchaseStatus(purchaseId, status, adminId) {
+  async updateSeedPurchaseStatus(purchaseId, status, adminId, reason) {
     let payment_status = status;
     if (status === 'approved') payment_status = 'paid';
     if (status === 'rejected') payment_status = 'failed';
-    return await apiClient.patch(API_ENDPOINTS.SEED_PURCHASES.STATUS(purchaseId), {
-      payment_status
-    });
+    const payload = { payment_status };
+    if (reason && String(reason).trim()) {
+      payload.reason = String(reason).trim();
+      payload.rejection_reason = String(reason).trim();
+      payload.notes = String(reason).trim();
+    }
+    return await apiClient.patch(API_ENDPOINTS.SEED_PURCHASES.STATUS(purchaseId), payload);
   },
 
   // ─── WAREHOUSES ───────────────────────────────────────────────

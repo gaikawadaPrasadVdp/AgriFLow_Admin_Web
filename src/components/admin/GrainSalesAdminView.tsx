@@ -9,7 +9,7 @@ import { Wheat, Search, CheckCircle, X, Plus, ClipboardCheck, Edit2, IndianRupee
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
-import { ListSkeleton, Modal, PaginationBar, SortableTh, TableSkeleton, WorkflowStepper, useModalDialog } from '@/components/ui';
+import { ListSkeleton, Modal, PaginationBar, SearchableSelect, SortableTh, TableSkeleton, WorkflowStepper, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
 
 const GRAIN_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane', 'Turmeric', 'Chili'];
@@ -467,20 +467,32 @@ export default function GrainSalesAdminView() {
               
               <div>
                 <label className="label">Farmer *</label>
-                <select value={form.farmer_id} onChange={e => setForm(f => ({ ...f, farmer_id: e.target.value }))} className="input-field" required>
-                  <option value="">{farmersLoading ? 'Loading farmers...' : '-- Select Farmer --'}</option>
-                  {farmers.filter((f: any) => f.status === 'active').map((f: any) => (
-                    <option key={f.id} value={f.id}>{f.name} ({f.phone})</option>
-                  ))}
-                </select>
+                <SearchableSelect
+                  ariaLabel="Select Farmer"
+                  value={form.farmer_id}
+                  placeholder={farmersLoading ? 'Loading farmers...' : '-- Select Farmer --'}
+                  searchPlaceholder="Search farmer by name or phone..."
+                  options={farmers.filter((f: any) => f.status === 'active').map((f: any) => ({
+                    value: String(f.id),
+                    label: `${f.name} (${f.phone})`,
+                  }))}
+                  onChange={(val) => setForm(f => ({ ...f, farmer_id: val }))}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="label">Crop Type *</label>
-                  <select value={form.grain_type} onChange={e => setForm(f => ({ ...f, grain_type: e.target.value }))} className="input-field" required>
-                    {GRAIN_TYPES.map(g => <option key={g} value={g}>{g}</option>)}
-                  </select>
+                  <SearchableSelect
+                    ariaLabel="Select Crop Type"
+                    value={form.grain_type}
+                    placeholder="-- Select or type crop --"
+                    searchPlaceholder="Search crop type..."
+                    allowCustom
+                    customPlaceholder="Type custom crop & press Enter..."
+                    options={GRAIN_TYPES.map((g) => ({ value: g, label: g }))}
+                    onChange={(val) => setForm(f => ({ ...f, grain_type: val }))}
+                  />
                 </div>
                 <div>
                   <label className="label">Grade *</label>

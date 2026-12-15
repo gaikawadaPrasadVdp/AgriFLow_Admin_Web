@@ -396,6 +396,10 @@ export default function SeedsInventoryView() {
       toast.error(firstError);
       return;
     }
+    if (uploadingImage) {
+      toast.error('Please wait for the seed image upload to finish');
+      return;
+    }
     setSaving(true);
     try {
       const stockKgValue = stockQtl * 100;
@@ -673,7 +677,7 @@ export default function SeedsInventoryView() {
                           onClick={() => setDetailSeed(s)}
                           className="flex items-center gap-2.5 min-w-0 w-full text-left group"
                         >
-                          <SeedThumb key={s.image_url || 'no-img'} src={s.image_url} name={s.name} />
+                          <SeedThumb key={s.image_url || s.photo_url || s.image_path || 'no-img'} src={s.image_url || s.photo_url || s.image_path} name={s.name} />
                           <div className="min-w-0">
                             <p className="font-semibold text-gray-800 truncate group-hover:text-primary-700" title={s.name}>
                               {s.name}
@@ -1258,7 +1262,7 @@ export default function SeedsInventoryView() {
           >
             <div className="modal-header">
               <div className="flex items-center gap-3 min-w-0">
-                <SeedThumb src={detailSeed.image_url} name={detailSeed.name} />
+                <SeedThumb src={detailSeed.image_url || detailSeed.photo_url || detailSeed.image_path} name={detailSeed.name} />
                 <div className="min-w-0">
                   <h3 className="modal-title truncate">{detailSeed.name}</h3>
                   <p className="text-xs text-gray-500 truncate">
@@ -1271,6 +1275,15 @@ export default function SeedsInventoryView() {
               </button>
             </div>
             <div className="modal-body space-y-4">
+              {(detailSeed.image_url || detailSeed.photo_url || detailSeed.image_path) && (
+                <div className="rounded-xl overflow-hidden border border-gray-200 bg-gray-50 flex items-center justify-center max-h-56">
+                  <img
+                    src={detailSeed.image_url || detailSeed.photo_url || detailSeed.image_path}
+                    alt={detailSeed.name}
+                    className="w-full max-h-56 object-contain"
+                  />
+                </div>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                 <div className="p-3 rounded-xl bg-gray-50">
                   <p className="text-gray-400 font-semibold uppercase">Base Price</p>

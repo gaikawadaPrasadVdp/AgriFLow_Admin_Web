@@ -12,7 +12,8 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
-import { GridSkeleton, PaginationBar, useModalDialog } from '@/components/ui';
+import { GridSkeleton, PaginationBar, SearchableSelect, useModalDialog } from '@/components/ui';
+import FieldError from '@/components/shared/FieldError';
 import { usePagination } from '@/hooks/usePagination';
 
 function formatVisitStatus(status?: string): string {
@@ -69,6 +70,35 @@ function parseVisitContent(visit: any): { notes: string | null; photos: string[]
   }
   const notes = rawReport || visit?.notes || visit?.description || null;
   return { notes, photos, location };
+}
+
+function VisitCardPhoto({ photoUrl, onPreview }: { photoUrl: string; onPreview: (url: string) => void }) {
+  const [broken, setBroken] = useState(false);
+
+  useEffect(() => {
+    setBroken(false);
+  }, [photoUrl]);
+
+  if (broken) {
+    return (
+      <div className="w-full h-28 rounded-lg border border-gray-200 bg-gray-50 flex flex-col items-center justify-center gap-1 text-gray-400">
+        <ImageIcon size={18} className="text-gray-300" />
+        <span className="text-[11px] font-medium text-gray-500">Photo unavailable</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={photoUrl}
+      alt="Completed visit"
+      loading="lazy"
+      decoding="async"
+      onError={() => setBroken(true)}
+      onClick={() => onPreview(photoUrl)}
+      className="w-full h-28 object-cover rounded-lg border border-gray-200 cursor-pointer hover:opacity-90 transition-opacity"
+    />
+  );
 }
 
 function VisitAttachmentCard({
@@ -159,6 +189,7 @@ export default function FarmVisitsView() {
   const [rescheduleVisit, setRescheduleVisit] = useState<any>(null);
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [rescheduling, setRescheduling] = useState(false);
+  const [addErrors, setAddErrors] = useState<Record<string, string | null>>({});
   const [rescheduledDates, setRescheduledDates] = useState<Record<string, string>>(() => {
     try {
       const saved = typeof window !== 'undefined' ? window.localStorage.getItem('agriflow_rescheduled_visits') : null;
@@ -377,13 +408,26 @@ export default function FarmVisitsView() {
 
   const handleAddVisit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!addForm.crop_id || !addForm.visit_month || !addForm.scheduled_date) return toast.error('All fields required');
+    const nextErrors: Record<string, string | null> = {};
+    if (!addForm.crop_id) {
+      nextErrors.crop_id = 'Please select a crop & farmer.';
+    }
     const vm = Number(addForm.visit_month);
-    if (!Number.isInteger(vm) || vm < 1 || vm > 6) return toast.error('Visit month must be between 1 and 6');
+    if (!addForm.visit_month || !Number.isInteger(vm) || vm < 1 || vm > 6) {
+      nextErrors.visit_month = 'Visit number must be between 1 and 6.';
+    }
+    if (!addForm.scheduled_date) {
+      nextErrors.scheduled_date = 'Please select a scheduled date.';
+    }
+    setAddErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      return;
+    }
     setAdding(true);
     try {
       await managerService.scheduleVisit(addForm, user?.id, user?.role);
       toast.success('Visit scheduled successfully');
+      setAddErrors({});
       setShowAddModal(false);
       queryClient.invalidateQueries({ queryKey: ['admin-visits'] });
     } catch (err: any) {
@@ -892,13 +936,7 @@ export default function FarmVisitsView() {
                         )}
                       </div>
                       {isCompleted && photos.length > 0 && (
-                        <img
-                          src={photos[0]}
-                          alt="Completed visit"
-                          loading="lazy"
-                          onClick={() => setPreviewPhoto(photos[0])}
-                          className="w-full h-28 object-cover rounded-lg border border-gray-200 cursor-pointer hover:opacity-90 transition-opacity"
-                        />
+                        <VisitCardPhoto photoUrl={photos[0]} onPreview={setPreviewPhoto} />
                       )}
                     </div>
                   )}
@@ -979,42 +1017,52 @@ export default function FarmVisitsView() {
             <form onSubmit={handleAddVisit} noValidate className="modal-body space-y-4">
               <div>
                 <label className="label">Select Crop &amp; Farmer *</label>
-                <select 
-                  className="input-field" 
-                  value={addForm.crop_id} 
-                  onChange={(e) => {
-                    const crop = activeCrops.find(c => String(c.id || c.crop_id || '') === e.target.value);
-                    const cropVisits = crop ? visits.filter((v: any) => v.crop_type === crop.crop_type && v.farmer_id === crop.farmer_id) : [];
-                    const nextVisit = cropVisits.length + 1;
-                    setAddForm(f => ({ ...f, crop_id: e.target.value, farmer_id: crop ? crop.farmer_id : '', visit_month: nextVisit.toString() }));
-                  }}
-                  required
-                >
-                  <option value="">-- Choose an active crop --</option>
-                  {activeCrops.map(c => {
-                    const cropKey = c.id || c.crop_id || '';
-                    return (
-                      <option key={cropKey} value={cropKey}>
-                        {c.farmer_name || 'Farmer'} - {c.crop_type} ({c.acres} acres) sowed {c.sowing_date}
-                      </option>
-                    );
+                <SearchableSelect
+                  ariaLabel="Select Crop and Farmer"
+                  value={addForm.crop_id}
+                  placeholder="-- Choose an active crop --"
+                  searchPlaceholder="Search farmer or crop..."
+                  hasError={!!addErrors.crop_id}
+                  options={activeCrops.map((c: any) => {
+                    const cropKey = String(c.id || c.crop_id || '');
+                    return {
+                      value: cropKey,
+                      label: `${c.farmer_name || 'Farmer'} - ${c.crop_type} (${c.acres} acres)`,
+                      sublabel: c.sowing_date ? `Sowed ${c.sowing_date}` : undefined,
+                    };
                   })}
-                </select>
+                  onChange={(val) => {
+                    const crop = activeCrops.find((c: any) => String(c.id || c.crop_id || '') === val);
+                    const cropVisits = crop ? visits.filter((v: any) => v.crop_type === crop.crop_type && v.farmer_id === crop.farmer_id) : [];
+                    const nextVisit = Math.min(6, cropVisits.length + 1);
+                    setAddForm(f => ({
+                      ...f,
+                      crop_id: val,
+                      farmer_id: crop ? crop.farmer_id : '',
+                      visit_month: nextVisit.toString(),
+                    }));
+                    setAddErrors(prev => ({ ...prev, crop_id: null }));
+                  }}
+                />
+                <FieldError error={addErrors.crop_id} />
               </div>
 
               {isSuperAdmin && (
                 <div>
                   <label className="label">Assign Manager (Optional)</label>
-                  <select 
-                    className="input-field"
+                  <SearchableSelect
+                    ariaLabel="Assign Manager"
                     value={addForm.admin_id}
-                    onChange={(e) => setAddForm(f => ({ ...f, admin_id: e.target.value }))}
-                  >
-                    <option value="">-- Unassigned --</option>
-                    {managers.map((m: any) => (
-                      <option key={m.id} value={m.id}>{m.name}</option>
-                    ))}
-                  </select>
+                    placeholder="-- Unassigned --"
+                    emptyOptionLabel="-- Unassigned --"
+                    searchPlaceholder="Search manager by name..."
+                    options={managers.map((m: any) => ({
+                      value: String(m.id),
+                      label: m.name || 'Manager',
+                      sublabel: m.phone || undefined,
+                    }))}
+                    onChange={(val) => setAddForm(f => ({ ...f, admin_id: val }))}
+                  />
                 </div>
               )}
 
@@ -1025,23 +1073,31 @@ export default function FarmVisitsView() {
                     type="number" 
                     min="1" 
                     max="6"
-                    className="input-field" 
+                    className={`input-field ${addErrors.visit_month ? 'border-red-400 ring-1 ring-red-200' : ''}`}
                     placeholder="1–6"
                     value={addForm.visit_month}
-                    onChange={e => setAddForm(f => ({ ...f, visit_month: e.target.value }))}
+                    onChange={e => {
+                      setAddForm(f => ({ ...f, visit_month: e.target.value }));
+                      setAddErrors(prev => ({ ...prev, visit_month: null }));
+                    }}
                     required
                   />
+                  <FieldError error={addErrors.visit_month} />
                 </div>
                 <div>
                   <label className="label">Scheduled Date *</label>
                   <input 
                     type="date" 
                     min={new Date().toISOString().split('T')[0]}
-                    className="input-field" 
+                    className={`input-field ${addErrors.scheduled_date ? 'border-red-400 ring-1 ring-red-200' : ''}`}
                     value={addForm.scheduled_date}
-                    onChange={e => setAddForm(f => ({ ...f, scheduled_date: e.target.value }))}
+                    onChange={e => {
+                      setAddForm(f => ({ ...f, scheduled_date: e.target.value }));
+                      setAddErrors(prev => ({ ...prev, scheduled_date: null }));
+                    }}
                     required
                   />
+                  <FieldError error={addErrors.scheduled_date} />
                 </div>
               </div>
             </form>
@@ -1087,16 +1143,16 @@ export default function FarmVisitsView() {
                   </h4>
                   <dl className="space-y-2 text-sm flex-1">
                     <div className="flex items-start justify-between gap-3">
-                      <dt className="text-gray-500 shrink-0">Name</dt>
+                      <dt className="text-gray-500 shrink-0">{t('name', 'Name')}</dt>
                       <dd className="font-semibold text-gray-900 text-right">{detailVisit.farmer_name || 'N/A'}</dd>
                     </div>
                     <div className="flex items-start justify-between gap-3">
-                      <dt className="text-gray-500 shrink-0">Phone</dt>
+                      <dt className="text-gray-500 shrink-0">{t('phone_label', 'Phone')}</dt>
                       <dd className="text-gray-700 text-right tabular-nums">{detailVisit.farmer_phone || 'N/A'}</dd>
                     </div>
                     <div className="flex items-start justify-between gap-3">
-                      <dt className="text-gray-500 shrink-0">Crop</dt>
-                      <dd className="text-gray-700 text-right">{detailVisit.crop_type || 'Crop not specified'}</dd>
+                      <dt className="text-gray-500 shrink-0">{t('crop_label', 'Crop')}</dt>
+                      <dd className="text-gray-700 text-right">{detailVisit.crop_type || t('crop_not_specified', 'Crop not specified')}</dd>
                     </div>
                     <div className="flex items-start justify-between gap-3">
                       <dt className="text-gray-500 shrink-0">Sowed</dt>
@@ -1143,15 +1199,15 @@ export default function FarmVisitsView() {
                       </div>
                     )}
                     <div className="flex items-start justify-between gap-3">
-                      <dt className="text-gray-500 shrink-0">Phone</dt>
+                      <dt className="text-gray-500 shrink-0">{t('phone_label', 'Phone')}</dt>
                       <dd className="text-gray-700 text-right tabular-nums">{detailVisit.manager_phone || 'N/A'}</dd>
                     </div>
                     <div className="flex items-start justify-between gap-3">
-                      <dt className="text-gray-500 shrink-0">Visit Month</dt>
-                      <dd className="text-gray-700 text-right">Month {detailVisit.visit_month}</dd>
+                      <dt className="text-gray-500 shrink-0">{t('visit_month', 'Visit Month')}</dt>
+                      <dd className="text-gray-700 text-right">{t('month', 'Month')} {detailVisit.visit_month}</dd>
                     </div>
                     <div className="flex items-start justify-between gap-3">
-                      <dt className="text-gray-500 shrink-0">Scheduled for</dt>
+                      <dt className="text-gray-500 shrink-0">{t('scheduled_for', 'Scheduled for')}</dt>
                       <dd className="text-gray-700 text-right">{detailVisit.scheduled_date ? new Date(detailVisit.scheduled_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A'}</dd>
                     </div>
                     {rescheduledDates[detailVisit.id] && (
