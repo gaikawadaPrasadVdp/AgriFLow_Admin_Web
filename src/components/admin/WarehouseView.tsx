@@ -24,6 +24,8 @@ export default function WarehouseView() {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ name: '', address: '', total_capacity_kg: '', is_active: true });
   const [deleteWhTarget, setDeleteWhTarget] = useState<any>(null);
+  const [deleteWhReason, setDeleteWhReason] = useState('');
+  const [deleteWhReasonError, setDeleteWhReasonError] = useState<string | null>(null);
   const [deletingWh, setDeletingWh] = useState(false);
   const [deleteSlotTarget, setDeleteSlotTarget] = useState<any>(null);
   const [deletingSlot, setDeletingSlot] = useState(false);
@@ -161,14 +163,21 @@ export default function WarehouseView() {
 
   const handleDeleteWarehouse = async () => {
     if (!deleteWhTarget) return;
+    const trimmedReason = deleteWhReason.trim();
+    if (!trimmedReason) {
+      setDeleteWhReasonError('A deletion reason is required');
+      return;
+    }
+    setDeleteWhReasonError(null);
     setDeletingWh(true);
     try {
-      await warehouseService.deleteWarehouse(deleteWhTarget.id);
+      await warehouseService.deleteWarehouse(deleteWhTarget.id, trimmedReason);
       toast.success(t('warehouse_deleted', 'Warehouse deleted successfully'));
       if (selectedInventory?.id === deleteWhTarget.id) {
         setSelectedInventory(null);
       }
       setDeleteWhTarget(null);
+      setDeleteWhReason('');
       queryClient.invalidateQueries({ queryKey: ['admin-warehouses'] });
     } catch (err: any) {
       toast.error(err.message || 'Failed to delete warehouse');
@@ -572,16 +581,56 @@ export default function WarehouseView() {
           </div>
         </div>
       )}
-      <ConfirmDialog
-        isOpen={!!deleteWhTarget}
-        title="Delete Warehouse"
-        description={`Are you sure you want to delete "${deleteWhTarget?.name}"? This action cannot be undone.`}
-        confirmLabel="Delete"
-        variant="danger"
-        isLoading={deletingWh}
-        onConfirm={handleDeleteWarehouse}
-        onCancel={() => setDeleteWhTarget(null)}
-      />
+      {deleteWhTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-5 space-y-4">
+            <h3 className="text-base font-bold text-gray-900">Delete Warehouse</h3>
+            <p className="text-sm text-gray-600">
+              Are you sure you want to delete &quot;{deleteWhTarget.name}&quot;? This action cannot be undone.
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Reason for deletion <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                value={deleteWhReason}
+                onChange={(e) => {
+                  setDeleteWhReason(e.target.value);
+                  if (deleteWhReasonError) setDeleteWhReasonError(null);
+                }}
+                rows={3}
+                placeholder="e.g., Facility closed, merged into another hub..."
+                className="input-field w-full"
+              />
+              {deleteWhReasonError && (
+                <p className="text-xs text-red-600 mt-1">{deleteWhReasonError}</p>
+              )}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingWh}
+                onClick={() => {
+                  setDeleteWhTarget(null);
+                  setDeleteWhReason('');
+                  setDeleteWhReasonError(null);
+                }}
+                className="btn-secondary px-4 py-2 text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingWh || !deleteWhReason.trim()}
+                onClick={handleDeleteWarehouse}
+                className="btn-danger px-4 py-2 text-xs disabled:opacity-50"
+              >
+                {deletingWh ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ConfirmDialog
         isOpen={!!deleteSlotTarget}

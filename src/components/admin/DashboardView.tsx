@@ -60,12 +60,13 @@ export default function DashboardView() {
   }
 
   const data = dashboardQuery.data || {};
-  const monthlyData = (data.monthlySales || []).map((m: any) => ({
+  const rawMonthlySales = Array.isArray(data.monthlySales) ? data.monthlySales : [];
+  const monthlyData = rawMonthlySales.map((m: any) => ({
     month: m.month ? formatLocalizedDate(`${m.month}-01`, i18n.language, { month: 'short' }) : '',
     revenue: Number(m.total || 0),
   }));
-  const rates = (ratesQuery.data || []).slice(0, 5);
-  const activities = activityQuery.data || [];
+  const rates = (Array.isArray(ratesQuery.data) ? ratesQuery.data : []).slice(0, 5);
+  const activities = Array.isArray(activityQuery.data) ? activityQuery.data : [];
   const warehouseStock = Number(data.warehouse_inventory_kg ?? data.warehouseInv ?? 0);
   const metrics: MetricCardProps[] = [
     { href: `${basePath}/seeds`, icon: <Package size={20} className="text-emerald-700" />, label: t('total_seed_stock'), value: Number(data.total_seed_stock_kg ?? 0), unit: 'kg', hint: t('open_seed_inventory'), tone: 'bg-emerald-100' },

@@ -35,8 +35,10 @@ export const warehouseService = {
     return await apiClient.patch(API_ENDPOINTS.WAREHOUSES.BY_ID(warehouseId), payload);
   },
 
-  async deleteWarehouse(warehouseId) {
-    return await apiClient.delete(API_ENDPOINTS.WAREHOUSES.BY_ID(warehouseId));
+  async deleteWarehouse(warehouseId, reason) {
+    return await apiClient.delete(API_ENDPOINTS.WAREHOUSES.BY_ID(warehouseId), {
+      body: JSON.stringify({ reason: String(reason || '').trim() })
+    });
   },
 
   async addInventory(warehouseId, inventoryData) {

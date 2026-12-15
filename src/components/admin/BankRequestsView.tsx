@@ -8,10 +8,11 @@ import { useAuth } from '@/context/AuthContext';
 import { Search, Check, X, Landmark, Eye } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { TableSkeleton, PaginationBar, SortableTh, Tooltip, useModalDialog } from '@/components/ui';
+import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function BankRequestsView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'requested_at', 'desc');
@@ -121,7 +122,7 @@ export default function BankRequestsView() {
           <input
             value={search}
             onChange={(e) => { setSearch(e.target.value); resetPage(); }}
-            placeholder="Search by farmer, bank name, or IFSC..."
+            placeholder={t('search_bank_requests_placeholder', 'Search by farmer, bank name, or IFSC...')}
             className="input-field pl-10"
           />
         </div>
@@ -132,7 +133,7 @@ export default function BankRequestsView() {
               className={`tab-btn capitalize ${statusFilter === s ? 'active' : ''}`}
               onClick={() => { setStatusFilter(s); resetPage(); }}
             >
-              {t(s, s)}
+              {translateStatus(t, s)}
             </button>
           ))}
         </div>
@@ -143,13 +144,13 @@ export default function BankRequestsView() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Farmer</th>
-                <SortableTh label="New Bank" column="bank_name" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-                <th>Account Number</th>
-                <th>IFSC / UPI</th>
-                <SortableTh label="Status" column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-                <SortableTh label="Requested On" column="requested_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-                <th>Actions</th>
+                <th>{t('farmer', 'Farmer')}</th>
+                <SortableTh label={t('new_bank', 'New Bank')} column="bank_name" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <th>{t('account_number', 'Account Number')}</th>
+                <th>{t('ifsc_upi', 'IFSC / UPI')}</th>
+                <SortableTh label={t('status', 'Status')} column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label={t('requested_on', 'Requested On')} column="requested_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <th>{t('actions', 'Actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -211,11 +212,11 @@ export default function BankRequestsView() {
                       {(r.upi_id || r.new_upi_id) && <p className="text-gray-400">{r.upi_id || r.new_upi_id}</p>}
                     </td>
                     <td>
-                      <span className={`badge ${badge(r.status)}`}>{r.status}</span>
+                      <span className={`badge ${badge(r.status)}`}>{translateStatus(t, r.status)}</span>
                     </td>
                     <td className="text-xs text-gray-500">
                       {(r.requested_at || r.created_at)
-                        ? new Date(r.requested_at || r.created_at).toLocaleDateString('en-IN')
+                        ? formatLocalizedDate(r.requested_at || r.created_at, i18n.language)
                         : '-'}
                     </td>
                     <td>

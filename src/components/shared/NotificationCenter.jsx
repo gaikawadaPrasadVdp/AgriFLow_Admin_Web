@@ -11,6 +11,7 @@ import { useAuth } from '../../context/AuthContext';
 import { CACHE_TIMES } from '../../lib/queryConfig';
 import { apiClient } from '../../lib/api/client';
 import { API_BASE_URL } from '../../lib/api/config';
+import AndroidNotificationBanner from './AndroidNotificationBanner';
 
 export default function NotificationCenter() {
   const { t } = useTranslation();
@@ -19,8 +20,10 @@ export default function NotificationCenter() {
   const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useState(false);
   const [selectedNotif, setSelectedNotif] = useState(null);
+  const [activeBannerNotif, setActiveBannerNotif] = useState(null);
   const [sseConnected, setSseConnected] = useState(false);
   const dropdownRef = useRef(null);
+  const seenNotifIdsRef = useRef(null);
 
   const notifKey = ['notifications', user?.id];
   const unreadKey = ['notifications-unread-count', user?.id];
@@ -39,6 +42,21 @@ export default function NotificationCenter() {
     refetchInterval: sseConnected ? false : 30_000,
     ...CACHE_TIMES.REALTIME
   });
+
+  useEffect(() => {
+    if (!Array.isArray(notifications) || notifications.length === 0) return;
+    if (seenNotifIdsRef.current === null) {
+      seenNotifIdsRef.current = new Set(notifications.map((n) => n.id));
+      return;
+    }
+    const newestUnread = notifications.find(
+      (n) => !n.is_read && !seenNotifIdsRef.current.has(n.id)
+    );
+    notifications.forEach((n) => seenNotifIdsRef.current.add(n.id));
+    if (newestUnread) {
+      setActiveBannerNotif(newestUnread);
+    }
+  }, [notifications]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -227,16 +245,17 @@ export default function NotificationCenter() {
   };
 
   const handleNotifClick = async (notif) => {
-    setSelectedNotif(notif);
     setIsOpen(false);
     if (!notif.is_read) {
       markOneRead(notif.id);
     }
     const targetRoute = resolveNotificationRoute(notif);
-    if (targetRoute && !['farmer', 'user', 'bank_request', 'bank_change_request', 'booking_slot', 'seed_purchase', 'grain_sale'].includes(notif.reference_type)) {
+    if (targetRoute) {
       setSelectedNotif(null);
       router.push(targetRoute);
+      return;
     }
+    setSelectedNotif(notif);
   };
 
   return (
@@ -374,6 +393,21 @@ export default function NotificationCenter() {
           </div>
         </div>
       )}
+
+      <AndroidNotificationBanner
+        notification={activeBannerNotif}
+        onDismiss={() => setActiveBannerNotif(null)}
+        onOpen={(notif) => {
+          setActiveBannerNotif(null);
+          if (!notif.is_read) markOneRead(notif.id);
+          const targetRoute = getNotificationRoute(notif);
+          if (targetRoute) {
+            router.push(targetRoute);
+          } else {
+            setSelectedNotif(notif);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 export * from './Button';
 export * from './Input';
 export * from './Select';
+export * from './SearchableSelect';
 export * from './Textarea';
 export * from './Card';
 export * from './Badge';

@@ -88,9 +88,9 @@ export default function SettingsView() {
         <div>
           <h1 className="page-title flex items-center gap-2">
             <Settings className="w-6 h-6 text-primary-700" />
-            Settings
+            {t('settings', 'Settings')}
           </h1>
-          <p className="page-subtitle">Manage your alerts, language, and account preferences</p>
+          <p className="page-subtitle">{t('settings_subtitle', 'Manage your alerts, language, and account preferences')}</p>
         </div>
       </div>
 
@@ -98,18 +98,18 @@ export default function SettingsView() {
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 sm:p-6 space-y-4">
         <div className="flex items-center gap-2.5">
           <Bell className="w-5 h-5 text-primary-700" />
-          <h2 className="text-base font-bold text-gray-900">Alert Preferences</h2>
+          <h2 className="text-base font-bold text-gray-900">{t('alert_preferences', 'Alert Preferences')}</h2>
         </div>
 
         <div className="flex items-center justify-between gap-4 pt-2">
           <div>
-            <p className="text-sm font-semibold text-gray-800">Low-Stock SMS Alerts</p>
+            <p className="text-sm font-semibold text-gray-800">{t('low_stock_sms_alerts', 'Low-Stock SMS Alerts')}</p>
             <p className="text-xs text-gray-500 mt-0.5">
-              Receive SMS notifications when seed inventory drops below threshold.
+              {t('low_stock_sms_desc', 'Receive SMS notifications when seed inventory drops below threshold.')}
             </p>
             {!smsLoading && !smsAvailable && (
               <p className="text-xs text-amber-600 mt-1">
-                SMS delivery is currently not configured on the server.
+                {t('sms_not_configured', 'SMS delivery is currently not configured on the server.')}
               </p>
             )}
             {smsError && <p className="text-xs text-red-600 mt-1">{smsError}</p>}
@@ -139,7 +139,7 @@ export default function SettingsView() {
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 sm:p-6 space-y-4">
         <div className="flex items-center gap-2.5">
           <Globe className="w-5 h-5 text-primary-700" />
-          <h2 className="text-base font-bold text-gray-900">Language</h2>
+          <h2 className="text-base font-bold text-gray-900">{t('language', 'Language')}</h2>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -171,9 +171,9 @@ export default function SettingsView() {
         >
           <span className="flex items-center gap-3 text-sm font-semibold text-gray-800">
             <User className="w-4 h-4 text-primary-700" />
-            My Account & Password
+            {t('my_account_password', 'My Account & Password')}
           </span>
-          <span className="text-xs text-gray-400">Open</span>
+          <span className="text-xs text-gray-400">{t('open_label', 'Open')}</span>
         </Link>
         <Link
           href="/privacy"
@@ -181,9 +181,9 @@ export default function SettingsView() {
         >
           <span className="flex items-center gap-3 text-sm font-semibold text-gray-800">
             <Shield className="w-4 h-4 text-primary-700" />
-            Privacy Policy
+            {t('privacy_policy', 'Privacy Policy')}
           </span>
-          <span className="text-xs text-gray-400">View</span>
+          <span className="text-xs text-gray-400">{t('view_label', 'View')}</span>
         </Link>
         <Link
           href="/terms"
@@ -191,9 +191,9 @@ export default function SettingsView() {
         >
           <span className="flex items-center gap-3 text-sm font-semibold text-gray-800">
             <FileText className="w-4 h-4 text-primary-700" />
-            Terms of Service
+            {t('terms_of_service', 'Terms of Service')}
           </span>
-          <span className="text-xs text-gray-400">View</span>
+          <span className="text-xs text-gray-400">{t('view_label', 'View')}</span>
         </Link>
       </div>
     </div>

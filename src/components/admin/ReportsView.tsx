@@ -15,26 +15,27 @@ import { useAuth } from '@/context/AuthContext';
 import toast from 'react-hot-toast';
 import { downloadPDFReport } from '@/utils/pdfExport';
 import { CACHE_TIMES } from '@/lib/queryConfig';
+import { localizeApiValue } from '@/lib/i18nLabels';
 
 const COLORS = ['#22c55e', '#3b82f6', '#f59e0b', '#8b5cf6', '#ec4899', '#14b8a6'];
 
 const DATE_RANGES = [
-  { id: 'today', label: 'Today' },
-  { id: 'yesterday', label: 'Yesterday' },
-  { id: '7days', label: 'Last 7 Days' },
-  { id: '30days', label: 'Last 30 Days' },
-  { id: 'custom', label: 'Custom date range' },
+  { id: 'today', key: 'today', label: 'Today' },
+  { id: 'yesterday', key: 'yesterday', label: 'Yesterday' },
+  { id: '7days', key: 'last_7_days', label: 'Last 7 Days' },
+  { id: '30days', key: 'last_30_days', label: 'Last 30 Days' },
+  { id: 'custom', key: 'custom_date_range', label: 'Custom date range' },
 ];
 
 const REPORT_TYPES = [
-  { id: 'farmer_registrations', title: 'Farmer Registrations', icon: <Users size={18} /> },
-  { id: 'seed_purchases', title: 'Seed Purchases', icon: <Sprout size={18} /> },
-  { id: 'grain_sales', title: 'Grain Sales', icon: <Wheat size={18} /> },
-  { id: 'transactions', title: 'Transactions', icon: <Receipt size={18} /> },
-  { id: 'daily_billing', title: 'Daily Billing Report', icon: <Receipt size={18} /> },
-  { id: 'credit_ledger', title: 'Credit Ledger', icon: <Wallet size={18} /> },
-  { id: 'farm_visits', title: 'Farm Visits', icon: <MapPin size={18} /> },
-  { id: 'warehouse_inventory', title: 'Warehouse Inventory', icon: <Warehouse size={18} /> },
+  { id: 'farmer_registrations', key: 'farmer_registration_data', title: 'Farmer Registrations', icon: <Users size={18} /> },
+  { id: 'seed_purchases', key: 'seed_purchases', title: 'Seed Purchases', icon: <Sprout size={18} /> },
+  { id: 'grain_sales', key: 'grain_sales', title: 'Grain Sales', icon: <Wheat size={18} /> },
+  { id: 'transactions', key: 'transactions', title: 'Transactions', icon: <Receipt size={18} /> },
+  { id: 'daily_billing', key: 'daily_billing_report', title: 'Daily Billing Report', icon: <Receipt size={18} /> },
+  { id: 'credit_ledger', key: 'credit_ledger', title: 'Credit Ledger', icon: <Wallet size={18} /> },
+  { id: 'farm_visits', key: 'farm_visits', title: 'Farm Visits', icon: <MapPin size={18} /> },
+  { id: 'warehouse_inventory', key: 'warehouse_inventory', title: 'Warehouse Inventory', icon: <Warehouse size={18} /> },
 ];
 
 async function fetchAllPaginated(
@@ -97,7 +98,7 @@ function getDateBounds(range: string, customStart: string, customEnd: string) {
 }
 
 export default function ReportsView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'super_admin';
 
@@ -386,7 +387,7 @@ export default function ReportsView() {
                     {cropDistribution.map((_: any, i: number) => <Cell key={`cell-${i}`} fill={COLORS[i % COLORS.length]} style={{ outline: 'none' }} />)}
                   </Pie>
                   <Tooltip formatter={(v: any, _name: any, props: any) => [`${v} crops (${props?.payload?.pct ?? 0}%)`, 'Count']} cursor={false} contentStyle={{ outline: 'none' }} />
-                  <Legend layout="vertical" verticalAlign="middle" align="right" />
+                  <Legend layout="vertical" verticalAlign="middle" align="right" formatter={(value) => localizeApiValue(t, String(value), i18n.language)} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
@@ -402,7 +403,7 @@ export default function ReportsView() {
 
       {/* Report builder */}
       <div className="section-card">
-        <h3 className="section-title">Daily Reports</h3>
+        <h3 className="section-title">{t('daily_reports', 'Daily Reports')}</h3>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 mb-5">
           {REPORT_TYPES.map(r => (
@@ -412,7 +413,7 @@ export default function ReportsView() {
               className={`flex flex-col items-center gap-1.5 p-3 rounded-xl border text-center transition-all ${reportType === r.id ? 'bg-primary-50 border-primary-400 text-primary-700' : 'border-gray-100 text-gray-500 hover:bg-gray-50'}`}
             >
               {r.icon}
-              <span className="text-[11px] font-semibold leading-tight">{r.title}</span>
+              <span className="text-[11px] font-semibold leading-tight">{t(r.key, r.title)}</span>
             </button>
           ))}
         </div>

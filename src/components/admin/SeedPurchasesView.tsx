@@ -9,21 +9,30 @@ import { Search, Download, X, CheckCircle, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { kgToQuintals } from '@/utils/units';
-import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip, useModalDialog } from '@/components/ui';
+import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, Tooltip, useModalDialog } from '@/components/ui';
+import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 export default function SeedPurchasesView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedPurchase, setSelectedPurchase] = useState<any>(null);
   const [rejectTarget, setRejectTarget] = useState<any>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const { overlayProps: purchaseOverlayProps, contentProps: purchaseContentProps } = useModalDialog(
     !!selectedPurchase,
     () => setSelectedPurchase(null)
+  );
+  const { overlayProps: rejectOverlayProps, contentProps: rejectContentProps } = useModalDialog(
+    !!rejectTarget,
+    () => { setRejectTarget(null); setRejectReason(''); setRejectError(null); }
   );
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
 
@@ -45,10 +54,10 @@ export default function SeedPurchasesView() {
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
 
-  const handleApproveReject = async (id: string, status: string) => {
+  const handleApproveReject = async (id: string, status: string, reason?: string) => {
     setActionLoading(id + status);
     try {
-      await adminService.updateSeedPurchaseStatus(id, status, user?.id);
+      await adminService.updateSeedPurchaseStatus(id, status, user?.id, reason);
       toast.success(status === 'paid' ? 'Purchase approved and marked paid' : 'Purchase rejected');
       setSelectedPurchase(null);
       queryClient.invalidateQueries({ queryKey: ['admin-seed-purchases'] });
@@ -63,48 +72,90 @@ export default function SeedPurchasesView() {
   };
 
   const downloadInvoice = (purchase: any) => {
-    const htmlContent = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Invoice - ${purchase.invoice_number || `SP-${purchase.id}`}</title>
-    <style>body{font-family:sans-serif;padding:40px;color:#333;background:#f8fafc}
-    .invoice{background:#fff;padding:48px;border-radius:16px;box-shadow:0 4px 6px -1px rgba(0,0,0,.1);max-width:800px;margin:auto}
-    .header{display:flex;justify-content:space-between;border-bottom:3px solid #16a34a;padding-bottom:24px;margin-bottom:32px}
-    .logo{font-size:22px;font-weight:900;color:#16a34a;display:flex;align-items:center;gap:12px}
-    .logo img{width:40px;height:40px;border-radius:8px;object-fit:cover}
-    .farmer-info{background:#f8fafc;padding:16px;border-radius:12px;margin-bottom:24px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:14px}
-    table{width:100%;border-collapse:collapse;margin-top:16px}th{background:#f1f5f9;padding:12px;text-align:left;font-size:12px;text-transform:uppercase}
-    td{padding:14px;border:1px solid #e2e8f0;font-size:14px}.text-right{text-align:right}
-    .total-row{background:#f0fdf4}.total-row td{font-weight:800;font-size:16px;color:#16a34a}
-    .footer{text-align:center;color:#94a3b8;font-size:12px;margin-top:40px;border-top:1px solid #e2e8f0;padding-top:20px}</style></head>
-    <body><div class="invoice">
-    <div class="header"><div class="logo"><img src="${BRAND_LOGO_DATA_URI}" alt="${escapeHtml(BRAND_NAME)}" />${escapeHtml(BRAND_NAME)}</div>
-    <div style="text-align:right"><h2>INVOICE</h2><div>${escapeHtml(purchase.invoice_number || `SP-${String(purchase.id).slice(0,8)}`)}</div>
-    <div>Date: ${purchase.created_at ? new Date(purchase.created_at).toLocaleDateString('en-IN') : '-'}</div></div></div>
-    
-    <div class="farmer-info">
-      <div><strong>Farmer Name:</strong> ${escapeHtml(purchase.farmer_name || '-')}</div>
-      <div><strong>Phone:</strong> ${escapeHtml(purchase.farmer_phone || '-')}</div>
-      ${purchase.farmer_email ? `<div><strong>Email:</strong> ${escapeHtml(purchase.farmer_email)}</div>` : ''}
-      ${purchase.farmer_address ? `<div><strong>Address:</strong> ${escapeHtml(purchase.farmer_address)}</div>` : ''}
-      <div><strong>Order ID:</strong> ${escapeHtml(purchase.id)}</div>
-      <div><strong>Payment Status:</strong> ${escapeHtml((purchase.payment_status || 'pending').toUpperCase())}</div>
-    </div>
+    try {
+      const invoiceNo = String(purchase.invoice_number || `SP-${String(purchase.id).slice(0, 8)}`);
+      const doc = new jsPDF();
 
-    <table><thead><tr><th>Item</th><th>Variety</th><th class="text-right">Qty (Quintals)</th><th class="text-right">Price/kg</th><th class="text-right">Total Amount</th></tr></thead>
-    <tbody><tr><td>${escapeHtml(purchase.seed_name || '-')}</td><td>${escapeHtml(purchase.seed_variety || '-')}</td>
-    <td class="text-right">${kgToQuintals(purchase.quantity_kg, 2)}</td><td class="text-right">₹${parseFloat(purchase.price_per_kg || 0).toFixed(2)}</td>
-    <td class="text-right">₹${parseFloat(purchase.total_amount || 0).toFixed(2)}</td></tr>
-    <tr class="total-row"><td colspan="4" class="text-right">Grand Total</td><td class="text-right">₹${parseFloat(purchase.total_amount || 0).toFixed(2)}</td></tr>
-    </tbody></table>
+      doc.setFillColor(22, 101, 52);
+      doc.rect(0, 0, 210, 28, 'F');
+      if (BRAND_LOGO_DATA_URI) {
+        try {
+          doc.addImage(BRAND_LOGO_DATA_URI, 'PNG', 14, 5, 18, 18);
+        } catch {}
+      }
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(16);
+      doc.setFont('helvetica', 'bold');
+      doc.text(BRAND_NAME, 36, 14);
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'normal');
+      doc.text('Seed Purchase Invoice', 36, 20);
 
-    <div class="footer">${escapeHtml(BRAND_NAME)} Management System — System-generated invoice. No signature required.</div>
-    </div></body></html>`;
-    const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `invoice_${purchase.invoice_number || `SP-${purchase.id}`}.html`;
-    document.body.appendChild(link); link.click(); document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast.success('Invoice downloaded!');
+      doc.setFontSize(13);
+      doc.setFont('helvetica', 'bold');
+      doc.text('INVOICE', 196, 13, { align: 'right' });
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'normal');
+      doc.text(invoiceNo, 196, 20, { align: 'right' });
+
+      doc.setTextColor(31, 41, 55);
+      doc.setFontSize(10);
+      let y = 38;
+      doc.setFont('helvetica', 'bold');
+      doc.text('Billed To:', 14, y);
+      doc.text('Order Info:', 120, y);
+      doc.setFont('helvetica', 'normal');
+      y += 6;
+      doc.text(`Farmer: ${purchase.farmer_name || '-'}`, 14, y);
+      doc.text(`Order ID: ${String(purchase.id).slice(0, 12)}`, 120, y);
+      y += 5;
+      doc.text(`Phone: ${purchase.farmer_phone || '-'}`, 14, y);
+      doc.text(`Date: ${purchase.created_at ? new Date(purchase.created_at).toLocaleDateString('en-IN') : '-'}`, 120, y);
+      y += 5;
+      if (purchase.farmer_email) {
+        doc.text(`Email: ${purchase.farmer_email}`, 14, y);
+      }
+      doc.text(`Status: ${String(purchase.payment_status || 'pending').toUpperCase()}`, 120, y);
+      if (purchase.farmer_address) {
+        y += 5;
+        doc.text(`Address: ${purchase.farmer_address}`, 14, y);
+      }
+
+      const qtyKg = parseFloat(purchase.quantity_kg || 0);
+      const qtyQtl = kgToQuintals(qtyKg, 2);
+      const rate = parseFloat(purchase.price_per_kg || 0);
+      const totalAmt = parseFloat(purchase.total_amount || 0);
+
+      autoTable(doc, {
+        startY: y + 10,
+        head: [['Seed Item', 'Variety', 'Qty (kg / Qtl)', 'Rate / kg (INR)', 'Total (INR)']],
+        body: [[
+          purchase.seed_name || '-',
+          purchase.seed_variety || '-',
+          `${qtyKg} kg (${qtyQtl} Qtl)`,
+          `Rs. ${rate.toLocaleString('en-IN')}`,
+          `Rs. ${totalAmt.toLocaleString('en-IN')}`,
+        ]],
+        headStyles: { fillColor: [22, 101, 52], textColor: 255 },
+        styles: { fontSize: 9.5 },
+      });
+
+      const finalY = (doc as any).lastAutoTable?.finalY || y + 36;
+      doc.setFontSize(12);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(22, 101, 52);
+      doc.text(`Grand Total: Rs. ${totalAmt.toLocaleString('en-IN')}`, 196, finalY + 12, { align: 'right' });
+
+      doc.setFontSize(8.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(107, 114, 128);
+      doc.text(`${BRAND_NAME} Management System — System-generated invoice. No signature required.`, 105, finalY + 26, { align: 'center' });
+
+      doc.save(`invoice_${invoiceNo}.pdf`);
+      toast.success('PDF invoice downloaded!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to generate PDF invoice');
+    }
   };
 
   return (
@@ -119,11 +170,11 @@ export default function SeedPurchasesView() {
       <div className="flex flex-col sm:flex-row gap-3 mb-5">
         <div className="relative flex-1">
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder="Search by farmer, seed or invoice..." className="input-field pl-10" />
+          <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder={t('search_seed_purchases_placeholder', 'Search by farmer, seed or invoice...')} className="input-field pl-10" />
         </div>
         <div className="tab-nav mb-0 flex-shrink-0">
           {['all', 'paid', 'pending', 'failed'].map(s => (
-            <button key={s} className={`tab-btn capitalize ${statusFilter === s ? 'active' : ''}`} onClick={() => { setStatusFilter(s); resetPage(); }}>{s}</button>
+            <button key={s} className={`tab-btn capitalize ${statusFilter === s ? 'active' : ''}`} onClick={() => { setStatusFilter(s); resetPage(); }}>{translateStatus(t, s)}</button>
           ))}
         </div>
       </div>
@@ -132,7 +183,7 @@ export default function SeedPurchasesView() {
         {/* Mobile cards */}
         <div className="sm:hidden divide-y divide-gray-100">
           {loading ? <ListSkeleton rows={4} />
-            : filtered.length === 0 ? <p className="text-center py-10 text-gray-400 text-sm">No seed purchases found</p>
+            : filtered.length === 0 ? <p className="text-center py-10 text-gray-400 text-sm">{t('no_seed_purchases', 'No seed purchases found')}</p>
             : filtered.map((p: any) => (
               <div key={p.id} className="p-4 cursor-pointer" onClick={() => setSelectedPurchase(p)}>
                 <div className="flex justify-between items-start mb-1">
@@ -140,10 +191,10 @@ export default function SeedPurchasesView() {
                     <p className="font-semibold text-gray-800">{p.farmer_name}</p>
                     <p className="text-xs text-gray-500">{p.seed_name} · {kgToQuintals(p.quantity_kg, 2)} Qtl</p>
                   </div>
-                  <span className={`badge ${statusBadge(p.payment_status)}`}>{p.payment_status}</span>
+                  <span className={`badge ${statusBadge(p.payment_status)}`}>{translateStatus(t, p.payment_status)}</span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-gray-400">{p.created_at ? new Date(p.created_at).toLocaleDateString('en-IN') : '-'}</span>
+                  <span className="text-xs text-gray-400">{p.created_at ? formatLocalizedDate(p.created_at, i18n.language) : '-'}</span>
                   <span className="font-bold text-gray-900">₹{parseFloat(p.total_amount || 0).toLocaleString()}</span>
                 </div>
               </div>
@@ -170,14 +221,14 @@ export default function SeedPurchasesView() {
               ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="text-center py-10 text-gray-400">
-                    <p>No seed purchases found</p>
+                    <p>{t('no_seed_purchases', 'No seed purchases found')}</p>
                     {(search || statusFilter !== 'all') && (
                       <button
                         type="button"
                         onClick={() => { setSearch(''); setStatusFilter('all'); resetPage(); }}
                         className="mt-2 text-xs font-semibold text-primary-600 hover:underline"
                       >
-                        Clear filters
+                        {t('clear_filters', 'Clear filters')}
                       </button>
                     )}
                   </td>
@@ -201,11 +252,11 @@ export default function SeedPurchasesView() {
                   <td>{kgToQuintals(p.quantity_kg, 2)}</td>
                   <td className="font-semibold">₹{p.price_per_kg}</td>
                   <td className="font-bold text-gray-900">₹{parseFloat(p.total_amount || 0).toLocaleString()}</td>
-                  <td><span className={`badge ${statusBadge(p.payment_status)}`}>{p.payment_status}</span></td>
-                  <td className="text-xs">{p.created_at ? new Date(p.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}</td>
+                  <td><span className={`badge ${statusBadge(p.payment_status)}`}>{translateStatus(t, p.payment_status)}</span></td>
+                  <td className="text-xs">{p.created_at ? formatLocalizedDate(p.created_at, i18n.language) : '-'}</td>
                   <td>
                     <div className="flex gap-1">
-                      <Tooltip content="Download Invoice">
+                      <Tooltip content={t('download_invoice', 'Download Invoice')}>
                         <button
                           type="button"
                           onClick={() => downloadInvoice(p)}
@@ -309,30 +360,96 @@ export default function SeedPurchasesView() {
         </div>
       )}
 
-      <ConfirmDialog
-        isOpen={!!rejectTarget}
-        title="Reject Seed Order"
-        description="Rejecting this pending seed purchase releases held seed stock and marks the order as failed."
-        confirmLabel="Reject Seed Order"
-        variant="danger"
-        isLoading={!!actionLoading}
-        previewItems={
-          rejectTarget
-            ? [
-                { label: 'Farmer', value: rejectTarget.farmer_name || '-' },
-                { label: 'Seed', value: `${rejectTarget.seed_name || '-'} (${kgToQuintals(rejectTarget.quantity_kg, 2)} Qtl)` },
-                { label: 'Amount', value: `₹${parseFloat(rejectTarget.total_amount || 0).toLocaleString('en-IN')}` },
-              ]
-            : undefined
-        }
-        onConfirm={async () => {
-          if (!rejectTarget) return;
-          const id = rejectTarget.id;
-          setRejectTarget(null);
-          await handleApproveReject(id, 'failed');
-        }}
-        onCancel={() => setRejectTarget(null)}
-      />
+      {rejectTarget && (
+        <div className="modal-overlay" {...rejectOverlayProps}>
+          <div className="modal-content max-w-md w-full mx-3" {...rejectContentProps}>
+            <div className="modal-header">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                  <XCircle size={18} />
+                </div>
+                <h3 className="modal-title">Reject Seed Order</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => { setRejectTarget(null); setRejectReason(''); setRejectError(null); }}
+                aria-label="Close reject modal"
+                className="btn-icon"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const trimmed = rejectReason.trim();
+                if (!trimmed) {
+                  setRejectError('Please enter a rejection reason/note before rejecting.');
+                  return;
+                }
+                const id = rejectTarget.id;
+                setRejectTarget(null);
+                setRejectReason('');
+                setRejectError(null);
+                await handleApproveReject(id, 'failed', trimmed);
+              }}
+              noValidate
+            >
+              <div className="modal-body space-y-4">
+                <p className="text-xs text-gray-500">
+                  Rejecting this pending seed purchase releases held seed stock and marks the order as failed.
+                </p>
+                <div className="bg-gray-50 rounded-xl p-3 space-y-1.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">{t('farmer_label', 'Farmer')}</span>
+                    <span className="font-semibold text-gray-800">{rejectTarget.farmer_name || '-'}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">{t('seed_label', 'Seed')}</span>
+                    <span className="font-semibold text-gray-800">{rejectTarget.seed_name || '-'} ({kgToQuintals(rejectTarget.quantity_kg, 2)} Qtl)</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">{t('amount_label', 'Amount')}</span>
+                    <span className="font-semibold text-gray-800">₹{parseFloat(rejectTarget.total_amount || 0).toLocaleString('en-IN')}</span>
+                  </div>
+                </div>
+                <div>
+                  <label className="label" htmlFor="seed-reject-reason">Rejection Reason / Note *</label>
+                  <textarea
+                    id="seed-reject-reason"
+                    rows={3}
+                    value={rejectReason}
+                    onChange={(e) => {
+                      setRejectReason(e.target.value);
+                      if (e.target.value.trim()) setRejectError(null);
+                    }}
+                    placeholder="Enter reason for rejecting this seed order..."
+                    className={`input-field ${rejectError ? 'border-red-400 ring-1 ring-red-200' : ''}`}
+                    required
+                  />
+                  {rejectError && <p className="text-xs text-red-600 mt-1 font-medium">{rejectError}</p>}
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  onClick={() => { setRejectTarget(null); setRejectReason(''); setRejectError(null); }}
+                  className="btn-ghost"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!!actionLoading || !rejectReason.trim()}
+                  className="btn-danger disabled:opacity-50"
+                >
+                  {actionLoading ? 'Rejecting...' : 'Reject Seed Order'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

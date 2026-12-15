@@ -12,8 +12,40 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
-import { GridSkeleton, PaginationBar, useModalDialog } from '@/components/ui';
+import { GridSkeleton, PaginationBar, SearchableSelect, useModalDialog } from '@/components/ui';
+import FieldError from '@/components/shared/FieldError';
 import { usePagination } from '@/hooks/usePagination';
+import {
+  formatLocalizedDate,
+  localizeAddress,
+  localizeApiValue,
+  localizeName,
+  translateDynamicText,
+  translateStatus,
+} from '@/lib/i18nLabels';
+
+function DynamicFreeText({ value, recordId, className = '' }: { value: string; recordId?: string; className?: string }) {
+  const { t, i18n } = useTranslation();
+  const [showOriginal, setShowOriginal] = useState(false);
+  const res = translateDynamicText(value, recordId, i18n.language);
+
+  if (!res.unavailable) {
+    return <span className={className}>{res.text}</span>;
+  }
+
+  return (
+    <span className={`inline-flex flex-wrap items-center gap-1.5 ${className}`}>
+      <span>{showOriginal ? res.original : res.text}</span>
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); setShowOriginal((v) => !v); }}
+        className="text-[11px] font-semibold text-primary-600 hover:underline"
+      >
+        {showOriginal ? t('hide_original', 'Hide original') : t('view_original', 'View original')}
+      </button>
+    </span>
+  );
+}
 
 function formatVisitStatus(status?: string): string {
   switch (status) {
@@ -71,6 +103,36 @@ function parseVisitContent(visit: any): { notes: string | null; photos: string[]
   return { notes, photos, location };
 }
 
+function VisitCardPhoto({ photoUrl, onPreview }: { photoUrl: string; onPreview: (url: string) => void }) {
+  const { t } = useTranslation();
+  const [broken, setBroken] = useState(false);
+
+  useEffect(() => {
+    setBroken(false);
+  }, [photoUrl]);
+
+  if (broken) {
+    return (
+      <div className="w-full h-28 rounded-lg border border-gray-200 bg-gray-50 flex flex-col items-center justify-center gap-1 text-gray-400">
+        <ImageIcon size={18} className="text-gray-300" />
+        <span className="text-[11px] font-medium text-gray-500">{t('photo_unavailable', 'Photo unavailable')}</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={photoUrl}
+      alt="Completed visit"
+      loading="lazy"
+      decoding="async"
+      onError={() => setBroken(true)}
+      onClick={() => onPreview(photoUrl)}
+      className="w-full h-28 object-cover rounded-lg border border-gray-200 cursor-pointer hover:opacity-90 transition-opacity"
+    />
+  );
+}
+
 function VisitAttachmentCard({
   photoUrl,
   index,
@@ -80,6 +142,7 @@ function VisitAttachmentCard({
   index: number;
   onPreview: (url: string) => void;
 }) {
+  const { t } = useTranslation();
   const [broken, setBroken] = useState(false);
 
   useEffect(() => {
@@ -101,11 +164,11 @@ function VisitAttachmentCard({
       ) : (
         <div className="h-32 w-full flex flex-col items-center justify-center gap-1.5 text-gray-400 bg-gray-50 px-4 text-center">
           <ImageIcon size={22} className="text-gray-300" />
-          <span className="text-xs font-medium text-gray-500">Preview unavailable for this attachment</span>
+          <span className="text-xs font-medium text-gray-500">{t('preview_unavailable_attachment', 'Preview unavailable for this attachment')}</span>
         </div>
       )}
       <div className="px-3 py-2 bg-white border-t border-gray-100 flex items-center justify-between text-xs">
-        <span className="font-medium text-gray-700">Field Photo {index + 1}</span>
+        <span className="font-medium text-gray-700">{t('field_photo', 'Field Photo')} {index + 1}</span>
         <a
           href={photoUrl}
           target="_blank"
@@ -139,7 +202,7 @@ function DaysChip({ dateStr }: { dateStr: string }) {
 }
 
 export default function FarmVisitsView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -159,6 +222,7 @@ export default function FarmVisitsView() {
   const [rescheduleVisit, setRescheduleVisit] = useState<any>(null);
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [rescheduling, setRescheduling] = useState(false);
+  const [addErrors, setAddErrors] = useState<Record<string, string | null>>({});
   const [rescheduledDates, setRescheduledDates] = useState<Record<string, string>>(() => {
     try {
       const saved = typeof window !== 'undefined' ? window.localStorage.getItem('agriflow_rescheduled_visits') : null;
@@ -377,13 +441,26 @@ export default function FarmVisitsView() {
 
   const handleAddVisit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!addForm.crop_id || !addForm.visit_month || !addForm.scheduled_date) return toast.error('All fields required');
+    const nextErrors: Record<string, string | null> = {};
+    if (!addForm.crop_id) {
+      nextErrors.crop_id = 'Please select a crop & farmer.';
+    }
     const vm = Number(addForm.visit_month);
-    if (!Number.isInteger(vm) || vm < 1 || vm > 6) return toast.error('Visit month must be between 1 and 6');
+    if (!addForm.visit_month || !Number.isInteger(vm) || vm < 1 || vm > 6) {
+      nextErrors.visit_month = 'Visit number must be between 1 and 6.';
+    }
+    if (!addForm.scheduled_date) {
+      nextErrors.scheduled_date = 'Please select a scheduled date.';
+    }
+    setAddErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      return;
+    }
     setAdding(true);
     try {
       await managerService.scheduleVisit(addForm, user?.id, user?.role);
       toast.success('Visit scheduled successfully');
+      setAddErrors({});
       setShowAddModal(false);
       queryClient.invalidateQueries({ queryKey: ['admin-visits'] });
     } catch (err: any) {
@@ -798,7 +875,7 @@ export default function FarmVisitsView() {
         ) : (
           filtered.map((v: any) => {
             const isCompleted = v.status === 'completed';
-            const dateLabel = isCompleted ? 'Visited on' : 'Scheduled for';
+            const dateLabel = isCompleted ? t('visited_on', 'Visited on') : t('scheduled_for', 'Scheduled for');
             const dateValue = isCompleted ? (v.actual_date || v.scheduled_date) : v.scheduled_date;
             const { notes, photos, location } = parseVisitContent(v);
             return (
@@ -807,19 +884,19 @@ export default function FarmVisitsView() {
                   {/* Top status & month row */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={`badge ${statusBadge(v.status)}`}>{formatVisitStatus(v.status)}</span>
+                      <span className={`badge ${statusBadge(v.status)}`}>{translateStatus(t, v.status)}</span>
                       {(v.status === 'scheduled' || v.status === 'pending_review' || v.status === 'pending') && v.scheduled_date && (
                         <DaysChip dateStr={v.scheduled_date} />
                       )}
                     </div>
                     <span className="text-xs font-semibold text-gray-600 bg-gray-100 px-2.5 py-0.5 rounded-full whitespace-nowrap">
-                      Month {v.visit_month}
+                      {t('month', 'Month')} {v.visit_month}
                     </span>
                   </div>
 
                   {/* Farmer identity */}
                   <div>
-                    <h3 className="font-bold text-gray-900 text-base leading-snug truncate">{v.farmer_name || 'Farmer'}</h3>
+                    <h3 className="font-bold text-gray-900 text-base leading-snug truncate">{localizeName(v.farmer_name, i18n.language) || t('farmer', 'Farmer')}</h3>
                     <div className="mt-1 space-y-0.5 text-xs text-gray-500">
                       {v.farmer_phone && (
                         <p className="flex items-center gap-1.5">
@@ -830,7 +907,7 @@ export default function FarmVisitsView() {
                       {v.crop_address && (
                         <p className="flex items-center gap-1.5">
                           <MapPin size={12} className="text-gray-400 shrink-0" />
-                          <span className="truncate" title={v.crop_address}>{v.crop_address}</span>
+                          <span className="truncate" title={v.crop_address}>{localizeAddress(v.crop_address, i18n.language)}</span>
                         </p>
                       )}
                     </div>
@@ -839,28 +916,24 @@ export default function FarmVisitsView() {
                   {/* Crop & Date compact summary */}
                   <div className="bg-primary-50/70 px-3 py-2.5 rounded-xl border border-primary-100 text-xs space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-gray-500">{t('crop', 'Crop')}</span>
+                      <span className="text-gray-500">{t('crop_label', 'Crop')}</span>
                       <span className={`font-semibold ${v.crop_type ? 'text-gray-800' : 'text-gray-400 italic'}`}>
-                        {v.crop_type || 'Crop not specified'}
+                        {v.crop_type ? localizeApiValue(t, v.crop_type, i18n.language) : t('crop_not_specified', 'Crop not specified')}
                       </span>
                     </div>
                     {dateValue && (
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-gray-500">{dateLabel}</span>
                         <span className={`font-semibold ${isCompleted ? 'text-green-700' : 'text-blue-700'}`}>
-                          {new Date(dateValue).toLocaleDateString('en-IN', {
-                            day: 'numeric', month: 'short', year: 'numeric'
-                          })}
+                          {formatLocalizedDate(dateValue, i18n.language)}
                         </span>
                       </div>
                     )}
                     {!isCompleted && rescheduledDates[v.id] && (
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-gray-500">Rescheduled Date</span>
+                        <span className="text-gray-500">{t('rescheduled_date', 'Rescheduled Date')}</span>
                         <span className="font-semibold text-amber-700">
-                          {new Date(rescheduledDates[v.id]).toLocaleDateString('en-IN', {
-                            day: 'numeric', month: 'short', year: 'numeric'
-                          })}
+                          {formatLocalizedDate(rescheduledDates[v.id], i18n.language)}
                         </span>
                       </div>
                     )}
@@ -872,33 +945,27 @@ export default function FarmVisitsView() {
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                         {v.diagnosis && (
                           <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200/70">
-                            {v.diagnosis}
+                            <DynamicFreeText value={v.diagnosis} recordId={`${v.id}-diag`} />
                           </span>
                         )}
                         {notes && (
                           <span className="text-gray-500 truncate max-w-full" title={notes}>
-                            {notes}
+                            <DynamicFreeText value={notes} recordId={`${v.id}-notes`} />
                           </span>
                         )}
                         {photos.length > 0 && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-medium">
-                            <ImageIcon size={11} /> {photos.length} photo{photos.length > 1 ? 's' : ''}
+                            <ImageIcon size={11} /> {localizeApiValue(t, `${photos.length} photo${photos.length > 1 ? 's' : ''}`, i18n.language)}
                           </span>
                         )}
                         {location && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-medium" title={location}>
-                            <MapPin size={11} /> {location}
+                            <MapPin size={11} /> {localizeAddress(location, i18n.language)}
                           </span>
                         )}
                       </div>
                       {isCompleted && photos.length > 0 && (
-                        <img
-                          src={photos[0]}
-                          alt="Completed visit"
-                          loading="lazy"
-                          onClick={() => setPreviewPhoto(photos[0])}
-                          className="w-full h-28 object-cover rounded-lg border border-gray-200 cursor-pointer hover:opacity-90 transition-opacity"
-                        />
+                        <VisitCardPhoto photoUrl={photos[0]} onPreview={setPreviewPhoto} />
                       )}
                     </div>
                   )}
@@ -907,7 +974,7 @@ export default function FarmVisitsView() {
                 {/* Consistent Card Footer */}
                 <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-gray-400 truncate">
-                    {v.manager_name ? `Manager: ${v.manager_name}` : 'Unassigned'}
+                    {v.manager_name ? `${t('manager_colon', 'Manager:')} ${localizeName(v.manager_name, i18n.language)}` : t('unassigned', 'Unassigned')}
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     {(v.status === 'scheduled' || v.status === 'pending_review' || v.status === 'pending') &&
@@ -979,42 +1046,52 @@ export default function FarmVisitsView() {
             <form onSubmit={handleAddVisit} noValidate className="modal-body space-y-4">
               <div>
                 <label className="label">Select Crop &amp; Farmer *</label>
-                <select 
-                  className="input-field" 
-                  value={addForm.crop_id} 
-                  onChange={(e) => {
-                    const crop = activeCrops.find(c => String(c.id || c.crop_id || '') === e.target.value);
-                    const cropVisits = crop ? visits.filter((v: any) => v.crop_type === crop.crop_type && v.farmer_id === crop.farmer_id) : [];
-                    const nextVisit = cropVisits.length + 1;
-                    setAddForm(f => ({ ...f, crop_id: e.target.value, farmer_id: crop ? crop.farmer_id : '', visit_month: nextVisit.toString() }));
-                  }}
-                  required
-                >
-                  <option value="">-- Choose an active crop --</option>
-                  {activeCrops.map(c => {
-                    const cropKey = c.id || c.crop_id || '';
-                    return (
-                      <option key={cropKey} value={cropKey}>
-                        {c.farmer_name || 'Farmer'} - {c.crop_type} ({c.acres} acres) sowed {c.sowing_date}
-                      </option>
-                    );
+                <SearchableSelect
+                  ariaLabel="Select Crop and Farmer"
+                  value={addForm.crop_id}
+                  placeholder="-- Choose an active crop --"
+                  searchPlaceholder="Search farmer or crop..."
+                  hasError={!!addErrors.crop_id}
+                  options={activeCrops.map((c: any) => {
+                    const cropKey = String(c.id || c.crop_id || '');
+                    return {
+                      value: cropKey,
+                      label: `${c.farmer_name || 'Farmer'} - ${c.crop_type} (${c.acres} acres)`,
+                      sublabel: c.sowing_date ? `Sowed ${c.sowing_date}` : undefined,
+                    };
                   })}
-                </select>
+                  onChange={(val) => {
+                    const crop = activeCrops.find((c: any) => String(c.id || c.crop_id || '') === val);
+                    const cropVisits = crop ? visits.filter((v: any) => v.crop_type === crop.crop_type && v.farmer_id === crop.farmer_id) : [];
+                    const nextVisit = Math.min(6, cropVisits.length + 1);
+                    setAddForm(f => ({
+                      ...f,
+                      crop_id: val,
+                      farmer_id: crop ? crop.farmer_id : '',
+                      visit_month: nextVisit.toString(),
+                    }));
+                    setAddErrors(prev => ({ ...prev, crop_id: null }));
+                  }}
+                />
+                <FieldError error={addErrors.crop_id} />
               </div>
 
               {isSuperAdmin && (
                 <div>
                   <label className="label">Assign Manager (Optional)</label>
-                  <select 
-                    className="input-field"
+                  <SearchableSelect
+                    ariaLabel="Assign Manager"
                     value={addForm.admin_id}
-                    onChange={(e) => setAddForm(f => ({ ...f, admin_id: e.target.value }))}
-                  >
-                    <option value="">-- Unassigned --</option>
-                    {managers.map((m: any) => (
-                      <option key={m.id} value={m.id}>{m.name}</option>
-                    ))}
-                  </select>
+                    placeholder="-- Unassigned --"
+                    emptyOptionLabel="-- Unassigned --"
+                    searchPlaceholder="Search manager by name..."
+                    options={managers.map((m: any) => ({
+                      value: String(m.id),
+                      label: m.name || 'Manager',
+                      sublabel: m.phone || undefined,
+                    }))}
+                    onChange={(val) => setAddForm(f => ({ ...f, admin_id: val }))}
+                  />
                 </div>
               )}
 
@@ -1025,23 +1102,31 @@ export default function FarmVisitsView() {
                     type="number" 
                     min="1" 
                     max="6"
-                    className="input-field" 
+                    className={`input-field ${addErrors.visit_month ? 'border-red-400 ring-1 ring-red-200' : ''}`}
                     placeholder="1–6"
                     value={addForm.visit_month}
-                    onChange={e => setAddForm(f => ({ ...f, visit_month: e.target.value }))}
+                    onChange={e => {
+                      setAddForm(f => ({ ...f, visit_month: e.target.value }));
+                      setAddErrors(prev => ({ ...prev, visit_month: null }));
+                    }}
                     required
                   />
+                  <FieldError error={addErrors.visit_month} />
                 </div>
                 <div>
                   <label className="label">Scheduled Date *</label>
                   <input 
                     type="date" 
                     min={new Date().toISOString().split('T')[0]}
-                    className="input-field" 
+                    className={`input-field ${addErrors.scheduled_date ? 'border-red-400 ring-1 ring-red-200' : ''}`}
                     value={addForm.scheduled_date}
-                    onChange={e => setAddForm(f => ({ ...f, scheduled_date: e.target.value }))}
+                    onChange={e => {
+                      setAddForm(f => ({ ...f, scheduled_date: e.target.value }));
+                      setAddErrors(prev => ({ ...prev, scheduled_date: null }));
+                    }}
                     required
                   />
+                  <FieldError error={addErrors.scheduled_date} />
                 </div>
               </div>
             </form>
@@ -1087,30 +1172,30 @@ export default function FarmVisitsView() {
                   </h4>
                   <dl className="space-y-2 text-sm flex-1">
                     <div className="flex items-start justify-between gap-3">
-                      <dt className="text-gray-500 shrink-0">Name</dt>
-                      <dd className="font-semibold text-gray-900 text-right">{detailVisit.farmer_name || 'N/A'}</dd>
+                      <dt className="text-gray-500 shrink-0">{t('name', 'Name')}</dt>
+                      <dd className="font-semibold text-gray-900 text-right">{localizeName(detailVisit.farmer_name, i18n.language) || 'N/A'}</dd>
                     </div>
                     <div className="flex items-start justify-between gap-3">
-                      <dt className="text-gray-500 shrink-0">Phone</dt>
+                      <dt className="text-gray-500 shrink-0">{t('phone_label', 'Phone')}</dt>
                       <dd className="text-gray-700 text-right tabular-nums">{detailVisit.farmer_phone || 'N/A'}</dd>
                     </div>
                     <div className="flex items-start justify-between gap-3">
-                      <dt className="text-gray-500 shrink-0">Crop</dt>
-                      <dd className="text-gray-700 text-right">{detailVisit.crop_type || 'Crop not specified'}</dd>
+                      <dt className="text-gray-500 shrink-0">{t('crop_label', 'Crop')}</dt>
+                      <dd className="text-gray-700 text-right">{detailVisit.crop_type ? localizeApiValue(t, detailVisit.crop_type, i18n.language) : t('crop_not_specified', 'Crop not specified')}</dd>
                     </div>
                     <div className="flex items-start justify-between gap-3">
-                      <dt className="text-gray-500 shrink-0">Sowed</dt>
-                      <dd className="text-gray-700 text-right">{detailVisit.sowing_date || 'N/A'}</dd>
+                      <dt className="text-gray-500 shrink-0">{t('sowing_date', 'Sowed')}</dt>
+                      <dd className="text-gray-700 text-right">{detailVisit.sowing_date ? formatLocalizedDate(detailVisit.sowing_date, i18n.language) : 'N/A'}</dd>
                     </div>
                     {detailVisit.verified_acres != null && (
                       <div className="flex items-start justify-between gap-3">
-                        <dt className="text-gray-500 shrink-0">Verified Acres</dt>
+                        <dt className="text-gray-500 shrink-0">{t('verified_acres', 'Verified Acres')}</dt>
                         <dd className="font-semibold text-gray-900 text-right tabular-nums">{detailVisit.verified_acres}</dd>
                       </div>
                     )}
                     <div className="flex items-start justify-between gap-3 pt-1 border-t border-gray-200/70">
-                      <dt className="text-gray-500 shrink-0">Address</dt>
-                      <dd className="text-gray-700 text-right break-words">{detailVisit.crop_address || 'N/A'}</dd>
+                      <dt className="text-gray-500 shrink-0">{t('address', 'Address')}</dt>
+                      <dd className="text-gray-700 text-right break-words">{detailVisit.crop_address ? localizeAddress(detailVisit.crop_address, i18n.language) : 'N/A'}</dd>
                     </div>
                   </dl>
                 </div>
@@ -1138,31 +1223,31 @@ export default function FarmVisitsView() {
                       </div>
                     ) : (
                       <div className="flex items-start justify-between gap-3">
-                        <dt className="text-gray-500 shrink-0">Manager</dt>
-                        <dd className="font-semibold text-gray-900 text-right">{detailVisit.manager_name || 'Unassigned'}</dd>
+                        <dt className="text-gray-500 shrink-0">{t('manager', 'Manager')}</dt>
+                        <dd className="font-semibold text-gray-900 text-right">{detailVisit.manager_name ? localizeName(detailVisit.manager_name, i18n.language) : t('unassigned', 'Unassigned')}</dd>
                       </div>
                     )}
                     <div className="flex items-start justify-between gap-3">
-                      <dt className="text-gray-500 shrink-0">Phone</dt>
+                      <dt className="text-gray-500 shrink-0">{t('phone_label', 'Phone')}</dt>
                       <dd className="text-gray-700 text-right tabular-nums">{detailVisit.manager_phone || 'N/A'}</dd>
                     </div>
                     <div className="flex items-start justify-between gap-3">
-                      <dt className="text-gray-500 shrink-0">Visit Month</dt>
-                      <dd className="text-gray-700 text-right">Month {detailVisit.visit_month}</dd>
+                      <dt className="text-gray-500 shrink-0">{t('visit_month', 'Visit Month')}</dt>
+                      <dd className="text-gray-700 text-right">{t('month', 'Month')} {detailVisit.visit_month}</dd>
                     </div>
                     <div className="flex items-start justify-between gap-3">
-                      <dt className="text-gray-500 shrink-0">Scheduled for</dt>
-                      <dd className="text-gray-700 text-right">{detailVisit.scheduled_date ? new Date(detailVisit.scheduled_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A'}</dd>
+                      <dt className="text-gray-500 shrink-0">{t('scheduled_for', 'Scheduled for')}</dt>
+                      <dd className="text-gray-700 text-right">{detailVisit.scheduled_date ? formatLocalizedDate(detailVisit.scheduled_date, i18n.language) : 'N/A'}</dd>
                     </div>
                     {rescheduledDates[detailVisit.id] && (
                       <div className="flex items-start justify-between gap-3">
-                        <dt className="text-gray-500 shrink-0">Rescheduled Date</dt>
-                        <dd className="text-amber-700 font-semibold text-right">{new Date(rescheduledDates[detailVisit.id]).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</dd>
+                        <dt className="text-gray-500 shrink-0">{t('rescheduled_date', 'Rescheduled Date')}</dt>
+                        <dd className="text-amber-700 font-semibold text-right">{formatLocalizedDate(rescheduledDates[detailVisit.id], i18n.language)}</dd>
                       </div>
                     )}
                     <div className="flex items-start justify-between gap-3">
-                      <dt className="text-gray-500 shrink-0">Visited on</dt>
-                      <dd className="text-gray-700 text-right">{detailVisit.actual_date ? new Date(detailVisit.actual_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A'}</dd>
+                      <dt className="text-gray-500 shrink-0">{t('visited_on', 'Visited on')}</dt>
+                      <dd className="text-gray-700 text-right">{detailVisit.actual_date ? formatLocalizedDate(detailVisit.actual_date, i18n.language) : 'N/A'}</dd>
                     </div>
                   </dl>
                 </div>

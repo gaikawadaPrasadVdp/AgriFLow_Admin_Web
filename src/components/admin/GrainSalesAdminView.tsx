@@ -9,13 +9,14 @@ import { Wheat, Search, CheckCircle, X, Plus, ClipboardCheck, Edit2, IndianRupee
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
-import { ListSkeleton, Modal, PaginationBar, SortableTh, TableSkeleton, WorkflowStepper, useModalDialog } from '@/components/ui';
+import { ListSkeleton, Modal, PaginationBar, SearchableSelect, SortableTh, TableSkeleton, WorkflowStepper, useModalDialog } from '@/components/ui';
+import { formatLocalizedDate, localizeApiValue, localizeName, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
 
 const GRAIN_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane', 'Turmeric', 'Chili'];
 
 export default function GrainSalesAdminView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const canManageGrainSales =
@@ -64,7 +65,7 @@ export default function GrainSalesAdminView() {
   );
   const [form, setForm] = useState({
     farmer_id: '',
-    grain_type: 'Rice',
+    grain_type: '',
     grade: 'A',
     raw_material_kg: '',
     good_material_kg: '',
@@ -227,7 +228,7 @@ export default function GrainSalesAdminView() {
 
   const handleLogCrop = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.farmer_id || !form.raw_material_kg || !form.good_material_kg) {
+    if (!form.farmer_id || !form.grain_type.trim() || !form.raw_material_kg || !form.good_material_kg) {
       return toast.error('Please fill all required fields');
     }
     
@@ -258,7 +259,7 @@ export default function GrainSalesAdminView() {
       }, user?.id);
       toast.success('Crop procurement logged successfully!');
       setShowLogModal(false);
-      setForm({ farmer_id: '', grain_type: 'Rice', grade: 'A', raw_material_kg: '', good_material_kg: '', wastage_kg: '' });
+      setForm({ farmer_id: '', grain_type: '', grade: 'A', raw_material_kg: '', good_material_kg: '', wastage_kg: '' });
       queryClient.invalidateQueries({ queryKey: ['admin-grain-sales'] });
     } catch (err: any) {
       toast.error(err.message || 'Failed to log crop');
@@ -309,7 +310,7 @@ export default function GrainSalesAdminView() {
         <div className="tab-nav scroll-snap-x mb-0 flex-shrink-0 overflow-x-auto">
           {statusTabs.map(s => (
             <button key={s} className={`tab-btn scroll-snap-item capitalize ${filter === s ? 'active' : ''}`} onClick={() => { setFilter(s); resetPage(); }}>
-              {s}
+              {translateStatus(t, s)}
               {statusCounts[s] > 0 && (
                 <span className={`ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${filter === s ? 'bg-white/30 text-white' : 'bg-gray-200 text-gray-600'}`}>
                   {statusCounts[s]}
@@ -338,10 +339,10 @@ export default function GrainSalesAdminView() {
             <div key={s.id} onClick={() => setSelectedSale(s)} className="w-full text-left px-4 py-3 hover:bg-gray-50 cursor-pointer space-y-2">
               <div className="flex justify-between items-start">
                 <div>
-                  <p className="font-semibold text-gray-800 text-sm">{s.farmer_name}</p>
-                  <p className="text-xs text-gray-500 mt-0.5">{s.grain_type} · Grade {s.grade} {s.farmer_phone ? `· ${s.farmer_phone}` : ''}</p>
+                  <p className="font-semibold text-gray-800 text-sm">{localizeName(s.farmer_name, i18n.language)}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{localizeApiValue(t, s.grain_type, i18n.language)} · {t('grade_label', 'Grade')} {s.grade} {s.farmer_phone ? `· ${s.farmer_phone}` : ''}</p>
                 </div>
-                <span className={`badge ${statusBadge(s.status)}`}>{s.status}</span>
+                <span className={`badge ${statusBadge(s.status)}`}>{translateStatus(t, s.status)}</span>
               </div>
               <div className="flex justify-between text-xs text-gray-500">
                 <span>{kgToQuintals(s.good_material_kg || s.raw_material_kg, 4)} Quintals {s.good_material_kg > 0 ? 'good' : 'offered'}</span>
@@ -373,7 +374,7 @@ export default function GrainSalesAdminView() {
             <thead><tr>
               <th>{t("farmer")}</th>
               <SortableTh label={t("grain_grade")} column="grain_type" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-              <SortableTh label="Good Qty (Quintals)" column="good_material_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <SortableTh label={t('good_qty_quintals', 'Good Qty (Quintals)')} column="good_material_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
               <SortableTh label={t("est_amount")} column="total_amount" currentSort={sort} currentOrder={order} onSort={toggleSort} />
               <SortableTh label={t("status")} column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
               <SortableTh label={t("date")} column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
@@ -397,12 +398,12 @@ export default function GrainSalesAdminView() {
                     <tr key={s.id} onClick={() => setSelectedSale(s)} className="cursor-pointer hover:bg-gray-50 transition-colors">
                       <td>
                         <div>
-                          <p className="font-semibold text-gray-800">{s.farmer_name}</p>
+                          <p className="font-semibold text-gray-800">{localizeName(s.farmer_name, i18n.language)}</p>
                           {s.farmer_phone && <p className="text-xs text-gray-400">{s.farmer_phone}</p>}
                         </div>
                       </td>
                       <td>
-                        <span className="font-semibold">{s.grain_type}</span>
+                        <span className="font-semibold">{localizeApiValue(t, s.grain_type, i18n.language)}</span>
                         <span className="ml-2 badge bg-gray-100 text-gray-600">{t('grade')} {s.grade}</span>
                       </td>
                       <td className="text-green-600 font-semibold">
@@ -410,8 +411,8 @@ export default function GrainSalesAdminView() {
                         {s.good_material_kg === 0 && s.raw_material_kg > 0 && <span className="ml-1 text-[10px] text-gray-400">(offered)</span>}
                       </td>
                       <td className="font-bold">₹{(s.total_amount || 0).toLocaleString('en-IN')}</td>
-                      <td><span className={`badge ${statusBadge(s.status)}`}>{s.status}</span></td>
-                      <td className="text-xs">{new Date(s.created_at).toLocaleDateString('en-IN')}</td>
+                      <td><span className={`badge ${statusBadge(s.status)}`}>{translateStatus(t, s.status)}</span></td>
+                      <td className="text-xs">{formatLocalizedDate(s.created_at, i18n.language)}</td>
                       <td onClick={e => e.stopPropagation()}>
                         <div className="flex gap-1.5 items-center flex-wrap">
                           {canManageGrainSales && (s.status === 'pending' || s.status === 'received') && (
@@ -431,11 +432,11 @@ export default function GrainSalesAdminView() {
                           )}
                           {s.status === 'paid' && (
                             <span className="text-xs text-blue-600 font-semibold bg-blue-50 px-2 py-1 rounded flex items-center gap-1">
-                              <CheckCircle size={12} /> Paid
+                              <CheckCircle size={12} /> {translateStatus(t, 'paid')}
                             </span>
                           )}
                           {s.status === 'rejected' && (
-                            <span className="text-xs text-red-600 font-semibold bg-red-50 px-2 py-1 rounded">Rejected</span>
+                            <span className="text-xs text-red-600 font-semibold bg-red-50 px-2 py-1 rounded">{translateStatus(t, 'rejected')}</span>
                           )}
                         </div>
                       </td>
@@ -467,20 +468,34 @@ export default function GrainSalesAdminView() {
               
               <div>
                 <label className="label">Farmer *</label>
-                <select value={form.farmer_id} onChange={e => setForm(f => ({ ...f, farmer_id: e.target.value }))} className="input-field" required>
-                  <option value="">{farmersLoading ? 'Loading farmers...' : '-- Select Farmer --'}</option>
-                  {farmers.filter((f: any) => f.status === 'active').map((f: any) => (
-                    <option key={f.id} value={f.id}>{f.name} ({f.phone})</option>
-                  ))}
-                </select>
+                <SearchableSelect
+                  ariaLabel="Select Farmer"
+                  value={form.farmer_id}
+                  placeholder={farmersLoading ? 'Loading farmers...' : '-- Select Farmer --'}
+                  emptyOptionLabel="-- Select Farmer --"
+                  searchPlaceholder="Search farmer by name or phone..."
+                  options={farmers.filter((f: any) => f.status === 'active').map((f: any) => ({
+                    value: String(f.id),
+                    label: `${f.name} (${f.phone})`,
+                  }))}
+                  onChange={(val) => setForm(f => ({ ...f, farmer_id: val }))}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="label">Crop Type *</label>
-                  <select value={form.grain_type} onChange={e => setForm(f => ({ ...f, grain_type: e.target.value }))} className="input-field" required>
-                    {GRAIN_TYPES.map(g => <option key={g} value={g}>{g}</option>)}
-                  </select>
+                  <SearchableSelect
+                    ariaLabel="Select Crop Type"
+                    value={form.grain_type}
+                    placeholder="-- Select or type crop --"
+                    emptyOptionLabel="-- Empty / Clear --"
+                    searchPlaceholder="Search crop type..."
+                    allowCustom
+                    customPlaceholder="Type custom crop & press Enter..."
+                    options={GRAIN_TYPES.map((g) => ({ value: g, label: g }))}
+                    onChange={(val) => setForm(f => ({ ...f, grain_type: val }))}
+                  />
                 </div>
                 <div>
                   <label className="label">Grade *</label>

@@ -1,23 +1,25 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
 import marketService from '@/services/marketService';
+import adminService from '@/services/adminService';
 import { CACHE_TIMES } from '@/lib/queryConfig';
 import { TrendingUp, Plus, X, CheckCircle, Edit, Trash2, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
 import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
-import { ConfirmDialog, GridSkeleton, PaginationBar, Tooltip, useModalDialog } from '@/components/ui';
+import { ConfirmDialog, GridSkeleton, PaginationBar, SearchableSelect, Tooltip, useModalDialog } from '@/components/ui';
+import { localizeApiValue } from '@/lib/i18nLabels';
 import { usePagination, paginateArray } from '@/hooks/usePagination';
 
 const CROP_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane', 'Turmeric', 'Chili'];
 const GRADES = ['A', 'B', 'C'] as const;
 
 export default function MarketRatesView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [showModal, setShowModal] = useState(false);
@@ -28,6 +30,7 @@ export default function MarketRatesView() {
   const [deleteTargetCrop, setDeleteTargetCrop] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState({ crop_type: 'Rice' });
+  const [customCrop, setCustomCrop] = useState('');
   const [bulkPrices, setBulkPrices] = useState<Record<'A' | 'B' | 'C', string>>({ A: '', B: '', C: '' });
   const [rateErrors, setRateErrors] = useState<Record<string, string | null>>({});
 
@@ -42,9 +45,40 @@ export default function MarketRatesView() {
     ...CACHE_TIMES.LONG
   });
 
+  const { data: serverCropTypes = [] } = useQuery<string[]>({
+    queryKey: ['admin-market-crop-types'],
+    queryFn: () => marketService.getCropTypes(),
+    enabled: !!user,
+    ...CACHE_TIMES.LONG
+  });
+
+  const { data: farmerCropsData } = useQuery<any>({
+    queryKey: ['admin-farmer-crops-for-rates'],
+    queryFn: () => adminService.getCrops({ page_size: 200 }).catch(() => []),
+    enabled: !!user,
+    ...CACHE_TIMES.LONG
+  });
+
+  const allCropOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    const add = (raw?: string | null) => {
+      const trimmed = (raw || '').trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) seen.set(key, trimmed);
+    };
+    CROP_TYPES.forEach(add);
+    serverCropTypes.forEach(add);
+    const farmerCrops = Array.isArray(farmerCropsData) ? farmerCropsData : (farmerCropsData?.items || farmerCropsData?.data || []);
+    farmerCrops.forEach((c: any) => add(c?.crop_type || c?.crop_name));
+    rates.forEach((r: any) => add(r?.crop_type));
+    return Array.from(seen.values()).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  }, [serverCropTypes, farmerCropsData, rates]);
+
   const openAdd = () => {
     setEditingCrop(null);
-    setForm({ crop_type: 'Rice' });
+    setForm({ crop_type: allCropOptions[0] || 'Rice' });
+    setCustomCrop('');
     setBulkPrices({ A: '', B: '', C: '' });
     setRateErrors({});
     setShowModal(true);
@@ -84,7 +118,11 @@ export default function MarketRatesView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const resolvedCrop = editingCrop || form.crop_type.trim();
     const nextErrors: Record<string, string | null> = {};
+    if (!resolvedCrop) {
+      nextErrors.crop_type = 'Please select or enter a crop type';
+    }
     for (const g of GRADES) {
       const val = (bulkPrices[g] ?? '').trim();
       if (!val) {
@@ -95,9 +133,11 @@ export default function MarketRatesView() {
       }
     }
     if (Object.values(nextErrors).some(Boolean)) {
-      nextErrors.bulk = 'All 3 grades (Grade A, Grade B, and Grade C) prices are required';
+      if (nextErrors.A || nextErrors.B || nextErrors.C) {
+        nextErrors.bulk = 'All 3 grades (Grade A, Grade B, and Grade C) prices are required';
+      }
       setRateErrors(nextErrors);
-      toast.error('Please enter valid prices for all 3 grades (A, B, and C)');
+      toast.error(nextErrors.crop_type || 'Please enter valid prices for all 3 grades (A, B, and C)');
       return;
     }
     setRateErrors({});
@@ -105,7 +145,7 @@ export default function MarketRatesView() {
     try {
       await marketService.setRatesBulk(
         GRADES.map(g => ({
-          crop_type: editingCrop || form.crop_type,
+          crop_type: resolvedCrop,
           grade: g,
           price_per_kg: parseFloat(bulkPrices[g]),
           effective_date: today,
@@ -162,10 +202,10 @@ export default function MarketRatesView() {
           }}
           className="input-field w-full sm:w-44 py-2 text-xs flex-shrink-0"
         >
-          <option value="crop:asc">Sort: Crop (A-Z)</option>
-          <option value="crop:desc">Sort: Crop (Z-A)</option>
-          <option value="price:asc">Sort: Price (Low-High)</option>
-          <option value="price:desc">Sort: Price (High-Low)</option>
+          <option value="crop:asc">{t('sort_crop_az', 'Sort: Crop (A-Z)')}</option>
+          <option value="crop:desc">{t('sort_crop_za', 'Sort: Crop (Z-A)')}</option>
+          <option value="price:asc">{t('sort_price_low_high', 'Sort: Price (Low-High)')}</option>
+          <option value="price:desc">{t('sort_price_high_low', 'Sort: Price (High-Low)')}</option>
         </select>
       </div>
 
@@ -186,7 +226,7 @@ export default function MarketRatesView() {
                 <div className="p-4 bg-gradient-to-r from-primary-50 to-white border-b border-gray-100 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center text-lg shrink-0">🌾</div>
-                    <h3 className="font-bold text-gray-800 text-lg truncate">{crop}</h3>
+                    <h3 className="font-bold text-gray-800 text-lg truncate">{localizeApiValue(t, crop, i18n.language)}</h3>
                   </div>
                   {user?.role === 'super_admin' && (
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -261,9 +301,25 @@ export default function MarketRatesView() {
                 {editingCrop ? (
                   <input type="text" value={editingCrop} disabled className="input-field bg-gray-100 text-gray-700" />
                 ) : (
-                  <select value={form.crop_type} onChange={e => setForm(f => ({ ...f, crop_type: e.target.value }))} className="input-field min-h-[42px] py-2 leading-normal">
-                    {CROP_TYPES.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  <>
+                    <SearchableSelect
+                      ariaLabel="Select Crop Type"
+                      value={form.crop_type}
+                      placeholder="-- Select or enter crop --"
+                      emptyOptionLabel="-- Empty / Clear --"
+                      searchPlaceholder="Search farmer & market crops..."
+                      allowCustom
+                      customPlaceholder="Type custom crop name & press Enter..."
+                      hasError={Boolean(rateErrors.crop_type)}
+                      options={allCropOptions.map((c) => ({ value: c, label: c }))}
+                      onChange={(val) => {
+                        setForm(f => ({ ...f, crop_type: val }));
+                        setCustomCrop('');
+                        if (rateErrors.crop_type) setRateErrors(prev => ({ ...prev, crop_type: null }));
+                      }}
+                    />
+                    <FieldError error={rateErrors.crop_type} />
+                  </>
                 )}
               </div>
               <div className="space-y-3">

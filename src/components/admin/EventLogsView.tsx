@@ -9,10 +9,11 @@ import { Search, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
+import { formatLocalizedDateTime, localizeName, translateRole } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function EventLogsView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'super_admin';
   const [search, setSearch] = useState('');
@@ -223,10 +224,10 @@ export default function EventLogsView() {
                 )
                   : filtered.map((l: any) => (
                     <tr key={l.id} className="hover:bg-gray-50/50 transition-colors">
-                      <td className="p-4 text-gray-600 text-sm">{new Date(l.timestamp * 1000).toLocaleString()}</td>
+                      <td className="p-4 text-gray-600 text-sm">{formatLocalizedDateTime(l.timestamp * 1000, i18n.language)}</td>
                       <td className="p-4">
-                        <p className="font-semibold text-gray-800">{l.manager}</p>
-                        {l.role && l.role !== '-' && <p className="text-[11px] uppercase text-gray-400">{l.role}</p>}
+                        <p className="font-semibold text-gray-800">{localizeName(l.manager, i18n.language)}</p>
+                        {l.role && l.role !== '-' && <p className="text-[11px] uppercase text-gray-400">{translateRole(t, l.role)}</p>}
                       </td>
                       <td className="p-4 font-semibold text-gray-800">{l.action}</td>
                       <td className="p-4 text-gray-600 font-medium">{l.entity}</td>

@@ -6,14 +6,40 @@ import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-quer
 import ledgerService from '@/services/ledgerService';
 import adminService from '@/services/adminService';
 import { useAuth } from '@/context/AuthContext';
-import { FileText, Search, Printer, CheckCircle, IndianRupee, Plus, X, Shield } from 'lucide-react';
+import { FileText, Search, Printer, CheckCircle, IndianRupee, Plus, X, Shield, Eye, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { PaginationBar, SortableTh, TableSkeleton, Tooltip, ListSkeleton, useModalDialog } from '@/components/ui';
 import { SettlePaymentModal, type SettlePaymentPayload } from '@/components/shared/SettlePaymentModal';
+import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
+
+function extractBillingBreakdown(tx: any) {
+  const amount = parseFloat(tx?.amount || 0);
+  const desc = String(tx?.description || tx?.reference_type || 'Transaction');
+  // Parse e.g. "Seed purchase: abhi-s (1.0 kg)" or "Seed purchase: Cotton, 10 kg @ ₹70/kg"
+  const seedMatch = desc.match(/Seed\s+purchase:\s*([^(,@]+?)(?:\s*\(([\d.]+)\s*(kg|qtl)\))?(?:\s*@\s*₹?([\d.]+))?$/i);
+  const qtyKg = tx?.quantity_kg != null
+    ? parseFloat(tx.quantity_kg)
+    : seedMatch?.[2]
+      ? (seedMatch[3]?.toLowerCase() === 'qtl' ? parseFloat(seedMatch[2]) * 100 : parseFloat(seedMatch[2]))
+      : null;
+  const itemName = tx?.seed_name || tx?.grain_type || seedMatch?.[1]?.trim() || desc;
+  const ratePerKg = tx?.price_per_kg != null
+    ? parseFloat(tx.price_per_kg)
+    : seedMatch?.[4]
+      ? parseFloat(seedMatch[4])
+      : (qtyKg && qtyKg > 0 && amount > 0 ? Number((amount / qtyKg).toFixed(2)) : null);
+  const qtyQtl = qtyKg != null ? Number((qtyKg / 100).toFixed(2)) : null;
+  const calcLine = qtyKg != null && ratePerKg != null
+    ? `${qtyKg} kg × ₹${ratePerKg.toLocaleString('en-IN')}/kg = ₹${amount.toLocaleString('en-IN')}`
+    : null;
+  return { itemName, desc, qtyKg, qtyQtl, ratePerKg, amount, calcLine };
+}
 
 function escapeHtml(val: unknown): string {
   return String(val ?? '')
@@ -39,6 +65,7 @@ export default function BillingView() {
   const [toDate, setToDate] = useState('');
   const [payingId, setPayingId] = useState<string | null>(null);
   const [confirmPayTx, setConfirmPayTx] = useState<any>(null);
+  const [previewTx, setPreviewTx] = useState<any>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [creatingTx, setCreatingTx] = useState(false);
   const [txForm, setTxForm] = useState({
@@ -84,7 +111,7 @@ export default function BillingView() {
   });
   const { data: summaryTxResult } = useQuery<any>({
     queryKey: ['admin-billing-summary'],
-    queryFn: () => ledgerService.getTransactionsPaginated({ page: 1, page_size: 200, sort: 'created_at', order: 'desc' }),
+    queryFn: () => ledgerService.getTransactionsPaginated({ page: 1, page_size: 100, sort: 'created_at', order: 'desc' }),
     enabled: isSuperAdmin,
     refetchOnMount: 'always',
   });
@@ -159,12 +186,93 @@ export default function BillingView() {
     }
   };
 
+  const handleDownloadPdf = (tx: any) => {
+    try {
+      const customerName = tx.farmer_name || tx.description?.split(' - ')?.[1] || 'Farmer';
+      const invoiceNumber = String(tx.invoice_number || `INV-${String(tx.id || '').slice(0, 8)}`);
+      const b = extractBillingBreakdown(tx);
+      const doc = new jsPDF();
+
+      doc.setFillColor(22, 101, 52);
+      doc.rect(0, 0, 210, 28, 'F');
+      if (BRAND_LOGO_DATA_URI) {
+        try {
+          doc.addImage(BRAND_LOGO_DATA_URI, 'PNG', 14, 5, 18, 18);
+        } catch {}
+      }
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(16);
+      doc.setFont('helvetica', 'bold');
+      doc.text(BRAND_NAME, 36, 14);
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'normal');
+      doc.text('Official Bill / Receipt', 36, 20);
+
+      doc.setFontSize(13);
+      doc.setFont('helvetica', 'bold');
+      doc.text('BILL / RECEIPT', 196, 13, { align: 'right' });
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'normal');
+      doc.text(invoiceNumber, 196, 20, { align: 'right' });
+
+      doc.setTextColor(31, 41, 55);
+      doc.setFontSize(10);
+      let y = 38;
+      doc.text(`Bill Number: ${invoiceNumber}`, 14, y);
+      doc.text(`Customer / Farmer: ${customerName}`, 115, y);
+      y += 6;
+      doc.text(`Date / Time: ${new Date(tx.created_at || Date.now()).toLocaleString('en-IN')}`, 14, y);
+      doc.text(`Status: ${String(tx.status || 'pending').toUpperCase()}`, 115, y);
+      y += 6;
+      doc.text(`Category: ${(tx.reference_type || 'billing').replace('_', ' ').toUpperCase()}`, 14, y);
+      if (tx.farmer_phone) {
+        doc.text(`Phone: ${tx.farmer_phone}`, 115, y);
+      }
+
+      autoTable(doc, {
+        startY: y + 10,
+        head: [['Item / Description', 'Qty', 'Rate / kg (INR)', 'Calculation', 'Amount (INR)']],
+        body: [[
+          b.itemName,
+          b.qtyKg != null ? `${b.qtyKg} kg (${b.qtyQtl} Qtl)` : '-',
+          b.ratePerKg != null ? `Rs. ${b.ratePerKg.toLocaleString('en-IN')}` : '-',
+          b.calcLine || (tx.direction === 'credit' ? 'Payout' : 'Charge'),
+          `Rs. ${b.amount.toLocaleString('en-IN')}`,
+        ]],
+        headStyles: { fillColor: [22, 101, 52], textColor: 255 },
+        styles: { fontSize: 9 },
+      });
+
+      const finalY = (doc as any).lastAutoTable?.finalY || y + 36;
+      doc.setFontSize(12);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(22, 101, 52);
+      doc.text(
+        `${tx.direction === 'credit' ? 'Total Paid Out' : 'Total Amount'}: Rs. ${b.amount.toLocaleString('en-IN')}`,
+        196,
+        finalY + 12,
+        { align: 'right' }
+      );
+
+      doc.setFontSize(8.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(107, 114, 128);
+      doc.text(`Thank you for choosing ${BRAND_NAME}! System-generated electronic billing statement.`, 105, finalY + 26, { align: 'center' });
+
+      doc.save(`receipt_${invoiceNumber}.pdf`);
+      toast.success('PDF receipt downloaded!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to download PDF');
+    }
+  };
+
   const handlePrintInvoice = (tx: any) => {
     const totalRowColor = tx.direction === 'credit' ? '#15803d' : '#b91c1c';
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
     const customerName = tx.farmer_name || tx.description?.split(' - ')?.[1] || 'Farmer';
     const invoiceNumber = tx.invoice_number || `INV-${String(tx.id || '').slice(0, 8)}`;
+    const b = extractBillingBreakdown(tx);
 
     printWindow.document.write(`
       <html>
@@ -212,22 +320,26 @@ export default function BillingView() {
           <table>
             <thead>
               <tr>
-                <th>Billing Item / Description</th>
-                <th>Type</th>
+                <th>Item / Description</th>
+                <th>Qty</th>
+                <th>Rate / kg</th>
+                <th>Calculation</th>
                 <th style="text-align: right;">Amount</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>${escapeHtml(tx.description || tx.reference_type || 'Transaction')}</strong></td>
-                <td><span style="text-transform: uppercase; font-weight: 500;">${tx.direction === 'credit' ? 'Payout' : 'Charge'}</span></td>
-                <td style="text-align: right; font-weight: 600;">₹${parseFloat(tx.amount || 0).toLocaleString('en-IN')}</td>
+                <td><strong>${escapeHtml(b.itemName)}</strong><br><small style="color:#64748b">${escapeHtml(b.desc)}</small></td>
+                <td>${b.qtyKg != null ? `${b.qtyKg} kg (${b.qtyQtl} Qtl)` : '-'}</td>
+                <td>${b.ratePerKg != null ? `₹${b.ratePerKg.toLocaleString('en-IN')}` : '-'}</td>
+                <td>${escapeHtml(b.calcLine || (tx.direction === 'credit' ? 'Payout' : 'Charge'))}</td>
+                <td style="text-align: right; font-weight: 600;">₹${b.amount.toLocaleString('en-IN')}</td>
               </tr>
             </tbody>
           </table>
 
           <div class="total-row">
-            ${tx.direction === 'credit' ? 'Total Paid Out' : 'Total Amount'}: ₹${parseFloat(tx.amount || 0).toLocaleString('en-IN')}
+            ${tx.direction === 'credit' ? 'Total Paid Out' : 'Total Amount'}: ₹${b.amount.toLocaleString('en-IN')}
           </div>
 
           <div class="footer">
@@ -326,7 +438,7 @@ export default function BillingView() {
 
       <div className="glass-card p-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
-          <div className="tab-nav mb-0 flex-shrink-0">
+          <div className="tab-nav mb-0 flex-shrink-0 overflow-x-auto max-w-full whitespace-nowrap">
             {[
               { id: 'all', label: t('all') },
               { id: 'pending', label: t('pending') },
@@ -381,7 +493,7 @@ export default function BillingView() {
               <input
                 value={search}
                 onChange={e => { setSearch(e.target.value); resetPage(); }}
-                placeholder="Search by farmer or invoice..."
+                placeholder={t('search_billing_placeholder', 'Search by farmer or invoice...')}
                 className="input-field pl-8 py-1.5 text-xs"
               />
             </div>
@@ -394,14 +506,14 @@ export default function BillingView() {
             <ListSkeleton rows={4} />
           ) : filteredTx.length === 0 ? (
             <div className="text-center py-8 text-gray-400 text-sm space-y-2">
-              <p>No billing transactions found.</p>
+              <p>{t('no_billing_transactions', 'No billing transactions found.')}</p>
               {(search || activeTab !== 'all') && (
                 <button
                   type="button"
                   onClick={() => { setSearch(''); setActiveTab('all'); resetPage(); }}
                   className="text-xs font-semibold text-primary-600 hover:underline"
                 >
-                  Clear filters
+                  {t('clear_filters', 'Clear filters')}
                 </button>
               )}
             </div>
@@ -417,7 +529,7 @@ export default function BillingView() {
                       <p className="font-medium text-gray-700 text-sm">{custName}</p>
                     </div>
                     <span className={`badge ${tx.status === 'completed' ? 'badge-green' : tx.status === 'failed' ? 'badge-red' : 'badge-yellow'}`}>
-                      {tx.status}
+                      {translateStatus(t, tx.status)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs text-gray-500">
@@ -426,7 +538,21 @@ export default function BillingView() {
                       {tx.direction === 'credit' ? '+' : '-'} ₹{parseFloat(tx.amount || 0).toLocaleString(intlLocale)}
                     </span>
                   </div>
-                  <div className="flex gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTx(tx)}
+                      className="px-3 py-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 text-xs font-medium flex items-center gap-1.5"
+                    >
+                      <Eye size={13} /> Preview
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadPdf(tx)}
+                      className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-medium flex items-center gap-1.5"
+                    >
+                      <Download size={13} /> Download
+                    </button>
                     <button
                       type="button"
                       onClick={() => handlePrintInvoice(tx)}
@@ -455,12 +581,12 @@ export default function BillingView() {
           <table className="data-table text-xs">
             <thead>
               <tr>
-                <SortableTh label="Invoice #" column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-                <th>Farmer</th>
-                <SortableTh label="Type" column="reference_type" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-                <SortableTh label="Amount" column="amount" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-                <SortableTh label="Status" column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-                <th>Actions</th>
+                <SortableTh label={t('invoice', 'Invoice #')} column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <th>{t('farmer_label', 'Farmer')}</th>
+                <SortableTh label={t('type_label', 'Type')} column="reference_type" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label={t('amount_label', 'Amount')} column="amount" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <SortableTh label={t('status_label', 'Status')} column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+                <th>{t('actions_label', 'Actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -486,45 +612,65 @@ export default function BillingView() {
                   </td>
                 </tr>
               ) : (
-                filteredTx.map((t: any) => {
-                  const custName = t.farmer_name || t.description?.split(' - ')?.[1]?.split(' (')?.[0] || 'Farmer';
-                  const inv = t.invoice_number || `INV-${String(t.id || '').slice(0, 8)}`;
+                filteredTx.map((tx: any) => {
+                  const custName = tx.farmer_name || tx.description?.split(' - ')?.[1]?.split(' (')?.[0] || 'Farmer';
+                  const inv = tx.invoice_number || `INV-${String(tx.id || '').slice(0, 8)}`;
                   return (
-                    <tr key={t.id}>
+                    <tr key={tx.id}>
                       <td className="font-bold text-gray-800">{inv}</td>
                       <td>
                         <p className="font-medium text-gray-700">{custName}</p>
-                        <p className="text-[10px] text-gray-400">{new Date(t.created_at).toLocaleDateString('en-IN')}</p>
+                        <p className="text-[10px] text-gray-400">{formatLocalizedDate(tx.created_at, i18n.language)}</p>
                       </td>
-                      <td className="capitalize text-gray-600">{(t.reference_type || 'ledger').replace('_', ' ')}</td>
-                      <td className={`font-semibold tabular-nums ${t.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
-                        {t.direction === 'credit' ? '+' : '-'} ₹{parseFloat(t.amount || 0).toLocaleString('en-IN')}
+                      <td className="capitalize text-gray-600">{(tx.reference_type || 'ledger').replace('_', ' ')}</td>
+                      <td className={`font-semibold tabular-nums ${tx.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
+                        {tx.direction === 'credit' ? '+' : '-'} ₹{parseFloat(tx.amount || 0).toLocaleString('en-IN')}
                       </td>
                       <td>
-                        <span className={`badge ${t.status === 'completed' ? 'badge-green' : t.status === 'failed' ? 'badge-red' : 'badge-yellow'}`}>
-                          {t.status}
+                        <span className={`badge ${tx.status === 'completed' ? 'badge-green' : tx.status === 'failed' ? 'badge-red' : 'badge-yellow'}`}>
+                          {translateStatus(t, tx.status)}
                         </span>
                       </td>
                       <td>
                         <div className="flex items-center gap-1.5">
+                          <Tooltip content="Preview bill">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewTx(tx)}
+                              aria-label={`Preview invoice ${inv}`}
+                              className="p-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 transition-all"
+                            >
+                              <Eye size={13} />
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="Download PDF receipt">
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadPdf(tx)}
+                              aria-label={`Download PDF ${inv}`}
+                              className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 transition-all"
+                            >
+                              <Download size={13} />
+                            </button>
+                          </Tooltip>
                           <Tooltip content="Print invoice">
                             <button
                               type="button"
-                              onClick={() => handlePrintInvoice(t)}
+                              onClick={() => handlePrintInvoice(tx)}
                               aria-label={`Print invoice ${inv}`}
                               className="p-1.5 rounded-lg bg-gray-100 hover:bg-primary-50 text-gray-500 hover:text-primary-600 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                             >
                               <Printer size={13} />
                             </button>
                           </Tooltip>
-                          {isSuperAdmin && t.status === 'pending' && (
+                          {isSuperAdmin && tx.status === 'pending' && (
                             <button
                               type="button"
-                              onClick={() => setConfirmPayTx(t)}
-                              disabled={payingId === t.id}
+                              onClick={() => setConfirmPayTx(tx)}
+                              disabled={payingId === tx.id}
                               className="px-2 py-1 rounded-lg bg-green-600 text-white text-[11px] font-semibold hover:bg-green-700 disabled:opacity-50"
                             >
-                              {payingId === t.id ? '...' : 'Mark Paid'}
+                              {payingId === tx.id ? '...' : 'Mark Paid'}
                             </button>
                           )}
                         </div>
@@ -651,6 +797,92 @@ export default function BillingView() {
           </div>
         </div>
       )}
+
+      {previewTx && (() => {
+        const inv = previewTx.invoice_number || `INV-${String(previewTx.id || '').slice(0, 8)}`;
+        const custName = previewTx.farmer_name || previewTx.description?.split(' - ')?.[1] || 'Farmer';
+        const b = extractBillingBreakdown(previewTx);
+        return (
+          <div className="modal-overlay items-start pt-4 sm:items-center sm:pt-0" onClick={() => setPreviewTx(null)}>
+            <div className="modal-content max-w-xl w-full mx-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+              <div className="modal-header">
+                <div className="flex items-center gap-3">
+                  <img src={BRAND_LOGO_DATA_URI} alt={BRAND_NAME} className="w-9 h-9 rounded-full object-cover" />
+                  <div>
+                    <h3 className="modal-title">Bill / Receipt Preview</h3>
+                    <p className="text-xs text-gray-500">{inv}</p>
+                  </div>
+                </div>
+                <button type="button" onClick={() => setPreviewTx(null)} aria-label="Close bill preview" className="btn-icon">
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="modal-body space-y-4">
+                <div className="grid grid-cols-2 gap-3 bg-gray-50 p-3.5 rounded-xl text-xs">
+                  <div>
+                    <p className="text-gray-400 uppercase font-bold">Bill Number</p>
+                    <p className="font-semibold text-gray-800 mt-0.5">{inv}</p>
+                  </div>
+                  <div>
+                    <p className="text-gray-400 uppercase font-bold">Customer / Farmer</p>
+                    <p className="font-semibold text-gray-800 mt-0.5">{custName}</p>
+                  </div>
+                  <div>
+                    <p className="text-gray-400 uppercase font-bold">Date / Time</p>
+                    <p className="font-semibold text-gray-800 mt-0.5">{new Date(previewTx.created_at || Date.now()).toLocaleString(intlLocale)}</p>
+                  </div>
+                  <div>
+                    <p className="text-gray-400 uppercase font-bold">Status</p>
+                    <p className="font-semibold text-gray-800 uppercase mt-0.5">{previewTx.status || 'pending'}</p>
+                  </div>
+                </div>
+
+                <div className="border border-gray-200 rounded-xl overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-gray-50 text-gray-500 uppercase">
+                      <tr>
+                        <th className="p-3">Item / Description</th>
+                        <th className="p-3">Qty</th>
+                        <th className="p-3">Rate / kg</th>
+                        <th className="p-3 text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      <tr>
+                        <td className="p-3">
+                          <p className="font-semibold text-gray-800">{b.itemName}</p>
+                          <p className="text-[11px] text-gray-400">{b.desc}</p>
+                        </td>
+                        <td className="p-3">{b.qtyKg != null ? `${b.qtyKg} kg (${b.qtyQtl} Qtl)` : '-'}</td>
+                        <td className="p-3">{b.ratePerKg != null ? `₹${b.ratePerKg.toLocaleString('en-IN')}` : '-'}</td>
+                        <td className="p-3 text-right font-bold text-gray-900">₹{b.amount.toLocaleString('en-IN')}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  {b.calcLine && (
+                    <div className="px-3 py-2 bg-emerald-50/70 border-t border-emerald-100 text-xs text-emerald-800 font-medium">
+                      Calculation: {b.calcLine}
+                    </div>
+                  )}
+                </div>
+
+                <div className="text-right text-lg font-bold text-primary-700">
+                  {previewTx.direction === 'credit' ? 'Total Paid Out' : 'Total Amount'}: ₹{b.amount.toLocaleString('en-IN')}
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" onClick={() => setPreviewTx(null)} className="btn-ghost">Close</button>
+                <button type="button" onClick={() => handlePrintInvoice(previewTx)} className="btn-secondary flex items-center gap-1.5">
+                  <Printer size={14} /> Print
+                </button>
+                <button type="button" onClick={() => handleDownloadPdf(previewTx)} className="btn-primary flex items-center gap-1.5">
+                  <Download size={14} /> Download PDF
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <SettlePaymentModal
         isOpen={!!confirmPayTx}
