@@ -9,7 +9,7 @@ import { Search, X, Eye, Check, Truck, ClipboardCheck, CheckCircle } from 'lucid
 import toast from 'react-hot-toast';
 import { kgToQuintals, quintalsToKg } from '@/utils/units';
 import { ListSkeleton, Modal, PaginationBar, SortableTh, TableSkeleton, WorkflowStepper, useModalDialog } from '@/components/ui';
-import { translateStatus } from '@/lib/i18nLabels';
+import { formatLocalizedDate, localizeApiValue, localizeName, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
 
 const STATUS_META: Record<string, { key: string; badge: string }> = {
@@ -34,7 +34,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 export default function BookingSlotsView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
@@ -178,7 +178,7 @@ export default function BookingSlotsView() {
       <div className="page-header">
         <div>
           <h1 className="page-title">{t('booking_slot', 'Booking Slot')}</h1>
-          <p className="page-subtitle">{t('booking_slots_subtitle', "Approve or reject farmer delivery slot requests (today's bookings shown first)")}</p>
+          <p className="page-subtitle">{t('booking_slots_desc', "Approve or reject farmer delivery slot requests (today's bookings shown first)")}</p>
         </div>
       </div>
 
@@ -187,7 +187,7 @@ export default function BookingSlotsView() {
         <div className="relative flex-1">
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
           <input value={search} onChange={(e) => { setSearch(e.target.value); resetPage(); }}
-            placeholder={t('search_booking_placeholder', 'Search by farmer or grain...')} className="input-field pl-10" />
+            placeholder={t('search_booking_slots_placeholder', 'Search by farmer or grain…')} className="input-field pl-10" />
         </div>
         <div className="flex gap-1.5 flex-wrap">
           {filterTabs.map((s) => (
@@ -237,15 +237,15 @@ export default function BookingSlotsView() {
                       <button onClick={() => handleAction(s.id, 'cancelled')} disabled={actionLoading === s.id + 'cancelled'} className="p-1.5 rounded-lg bg-red-100 text-red-500 hover:bg-red-200 disabled:opacity-50" title="Cancel"><X size={14} /></button>
                     </>)}
                     {s.status === 'confirmed' && (<>
-                      <button onClick={() => handleAction(s.id, 'delivered')} disabled={actionLoading === s.id + 'delivered'} className="px-2 py-1 rounded-lg bg-blue-100 text-blue-700 hover:bg-blue-200 text-xs font-semibold flex items-center gap-1 disabled:opacity-50" title={translateStatus(t, 'delivered')}><Truck size={13} /> {translateStatus(t, 'delivered')}</button>
-                      <button onClick={() => handleAction(s.id, 'cancelled')} disabled={actionLoading === s.id + 'cancelled'} className="p-1.5 rounded-lg bg-red-100 text-red-500 hover:bg-red-200 disabled:opacity-50" title={t('cancel')}><X size={14} /></button>
+                      <button onClick={() => handleAction(s.id, 'delivered')} disabled={actionLoading === s.id + 'delivered'} className="px-2 py-1 rounded-lg bg-blue-100 text-blue-700 hover:bg-blue-200 text-xs font-semibold flex items-center gap-1 disabled:opacity-50" title="Mark Delivered"><Truck size={13} /> Delivered</button>
+                      <button onClick={() => handleAction(s.id, 'cancelled')} disabled={actionLoading === s.id + 'cancelled'} className="p-1.5 rounded-lg bg-red-100 text-red-500 hover:bg-red-200 disabled:opacity-50" title="Cancel"><X size={14} /></button>
                     </>)}
                     {s.status === 'delivered' && (<>
                       <button onClick={() => openInspectModal(s)} className="px-2 py-1 rounded-lg bg-indigo-100 text-indigo-700 hover:bg-indigo-200 text-xs font-semibold flex items-center gap-1" title="Inspect Crop"><ClipboardCheck size={13} /> {t('inspect', 'Inspect')}</button>
-                      <button onClick={() => handleAction(s.id, 'cancelled')} disabled={actionLoading === s.id + 'cancelled'} className="p-1.5 rounded-lg bg-red-100 text-red-500 hover:bg-red-200 disabled:opacity-50" title={t('cancel')}><X size={14} /></button>
+                      <button onClick={() => handleAction(s.id, 'cancelled')} disabled={actionLoading === s.id + 'cancelled'} className="p-1.5 rounded-lg bg-red-100 text-red-500 hover:bg-red-200 disabled:opacity-50" title="Cancel"><X size={14} /></button>
                     </>)}
                     {s.status === 'inspected' && (
-                      <button onClick={() => handleAction(s.id, 'completed')} disabled={actionLoading === s.id + 'completed'} className="px-2 py-1 rounded-lg bg-purple-100 text-purple-700 hover:bg-purple-200 text-xs font-semibold flex items-center gap-1 disabled:opacity-50" title={t('complete_label', 'Complete')}><CheckCircle size={13} /> {t('complete_label', 'Complete')}</button>
+                      <button onClick={() => handleAction(s.id, 'completed')} disabled={actionLoading === s.id + 'completed'} className="px-2 py-1 rounded-lg bg-purple-100 text-purple-700 hover:bg-purple-200 text-xs font-semibold flex items-center gap-1 disabled:opacity-50" title="Mark Completed"><CheckCircle size={13} /> Complete</button>
                     )}
                   </div>
                 </div>
@@ -270,19 +270,19 @@ export default function BookingSlotsView() {
                   ? <tr><td colSpan={7} className="text-center py-10 text-gray-400">{t('no_booking_slots_found', 'No booking slots found')}</td></tr>
                   : filtered.map((s: any) => (
                     <tr key={s.id}>
-                      <td className="font-semibold text-gray-800">{s.booking_date}</td>
+                      <td className="font-semibold text-gray-800">{formatLocalizedDate(s.booking_date, i18n.language)}</td>
                       <td>
-                        <p className="font-semibold text-gray-800">{s.farmer_name}</p>
+                        <p className="font-semibold text-gray-800">{localizeName(s.farmer_name, i18n.language)}</p>
                         <p className="text-xs text-gray-500">{s.phone}</p>
                       </td>
                       <td>
-                        <p className="font-medium">{s.grain_type}</p>
-                        <p className="text-xs text-green-600 font-bold">{kgToQuintals(s.quantity_kg, 1)} Qtl</p>
+                        <p className="font-medium">{localizeApiValue(t, s.grain_type, i18n.language)}</p>
+                        <p className="text-xs text-green-600 font-bold">{kgToQuintals(s.quantity_kg, 1)} {t('qtl', 'Qtl')}</p>
                       </td>
                       <td className="font-medium text-primary-700">
                         {s.start_time ? `${s.start_time} - ${s.end_time}` : '-'}
                       </td>
-                      <td><p className="text-sm font-medium">{s.warehouse_name}</p></td>
+                      <td><p className="text-sm font-medium">{localizeName(s.warehouse_name, i18n.language)}</p></td>
                       <td><StatusBadge status={s.status} /></td>
                       <td>
                         <div className="flex gap-1 flex-wrap">
@@ -303,7 +303,7 @@ export default function BookingSlotsView() {
                           </>)}
                           {s.status === 'confirmed' && (<>
                             <button onClick={() => handleAction(s.id, 'delivered')} disabled={actionLoading === s.id + 'delivered'}
-                              className="px-2 py-1 rounded-lg bg-blue-100 text-blue-700 hover:bg-blue-200 text-xs font-semibold flex items-center gap-1 disabled:opacity-50" title={translateStatus(t, 'delivered')}>
+                              className="px-2 py-1 rounded-lg bg-blue-100 text-blue-700 hover:bg-blue-200 text-xs font-semibold flex items-center gap-1 disabled:opacity-50" title="Mark Delivered">
                               <Truck size={13} /> {translateStatus(t, 'delivered')}
                             </button>
                             <button onClick={() => handleAction(s.id, 'cancelled')} disabled={actionLoading === s.id + 'cancelled'}
@@ -323,8 +323,8 @@ export default function BookingSlotsView() {
                           </>)}
                           {s.status === 'inspected' && (
                             <button onClick={() => handleAction(s.id, 'completed')} disabled={actionLoading === s.id + 'completed'}
-                              className="px-2 py-1 rounded-lg bg-purple-100 text-purple-700 hover:bg-purple-200 text-xs font-semibold flex items-center gap-1 disabled:opacity-50" title={t('complete_label', 'Complete')}>
-                              <CheckCircle size={13} /> {t('complete_label', 'Complete')}
+                              className="px-2 py-1 rounded-lg bg-purple-100 text-purple-700 hover:bg-purple-200 text-xs font-semibold flex items-center gap-1 disabled:opacity-50" title="Mark Completed">
+                              <CheckCircle size={13} /> {t('complete', 'Complete')}
                             </button>
                           )}
                         </div>

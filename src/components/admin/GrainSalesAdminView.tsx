@@ -1,17 +1,16 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
 import adminService from '@/services/adminService';
-import marketService from '@/services/marketService';
 import { Wheat, Search, CheckCircle, X, Plus, ClipboardCheck, Edit2, IndianRupee } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
 import { ListSkeleton, Modal, PaginationBar, SearchableSelect, SortableTh, TableSkeleton, WorkflowStepper, useModalDialog } from '@/components/ui';
-import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
+import { formatLocalizedDate, localizeApiValue, localizeName, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
 
 const GRAIN_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane', 'Turmeric', 'Chili'];
@@ -88,34 +87,6 @@ export default function GrainSalesAdminView() {
     enabled: !!user?.id,
   });
   const farmers = Array.isArray(farmersData) ? farmersData : (farmersData?.farmers || []);
-
-  const { data: farmerCrops = [] } = useQuery<any[]>({
-    queryKey: ['admin-crops-for-grain-sales'],
-    queryFn: () => adminService.getCrops({ page_size: 200 }),
-    enabled: !!user?.id,
-    staleTime: 60_000,
-  });
-  const { data: marketRates = [] } = useQuery<any[]>({
-    queryKey: ['admin-market-rates-for-grain-sales'],
-    queryFn: () => marketService.getRates(),
-    enabled: !!user?.id,
-    staleTime: 60_000,
-  });
-  const allCropOptions = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const c of GRAIN_TYPES) {
-      seen.set(c.toLowerCase(), c);
-    }
-    for (const r of marketRates) {
-      const name = String(r?.crop_type || '').trim();
-      if (name && !seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name);
-    }
-    for (const c of farmerCrops) {
-      const name = String(c?.crop_type || '').trim();
-      if (name && !seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name);
-    }
-    return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
-  }, [marketRates, farmerCrops]);
 
   const invalidateGrainQueries = () => {
     queryClient.invalidateQueries({ queryKey: ['admin-grain-sales'] });
@@ -327,7 +298,7 @@ export default function GrainSalesAdminView() {
           <p className="page-subtitle">Review farmer grain offers, log procurement, edit yield, and issue payouts.</p>
         </div>
         <button onClick={() => setShowLogModal(true)} className="btn-primary flex items-center gap-2">
-          <Plus size={16} /> {t('log_received_crop', 'Log Received Crop')}
+          <Plus size={16} /> Log Received Crop
         </button>
       </div>
 
@@ -368,8 +339,8 @@ export default function GrainSalesAdminView() {
             <div key={s.id} onClick={() => setSelectedSale(s)} className="w-full text-left px-4 py-3 hover:bg-gray-50 cursor-pointer space-y-2">
               <div className="flex justify-between items-start">
                 <div>
-                  <p className="font-semibold text-gray-800 text-sm">{s.farmer_name}</p>
-                  <p className="text-xs text-gray-500 mt-0.5">{s.grain_type} · Grade {s.grade} {s.farmer_phone ? `· ${s.farmer_phone}` : ''}</p>
+                  <p className="font-semibold text-gray-800 text-sm">{localizeName(s.farmer_name, i18n.language)}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{localizeApiValue(t, s.grain_type, i18n.language)} · {t('grade_label', 'Grade')} {s.grade} {s.farmer_phone ? `· ${s.farmer_phone}` : ''}</p>
                 </div>
                 <span className={`badge ${statusBadge(s.status)}`}>{translateStatus(t, s.status)}</span>
               </div>
@@ -403,7 +374,7 @@ export default function GrainSalesAdminView() {
             <thead><tr>
               <th>{t("farmer")}</th>
               <SortableTh label={t("grain_grade")} column="grain_type" currentSort={sort} currentOrder={order} onSort={toggleSort} />
-              <SortableTh label={t("good_qty_quintals", "Good Qty (Quintals)")} column="good_material_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
+              <SortableTh label={t('good_qty_quintals', 'Good Qty (Quintals)')} column="good_material_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} />
               <SortableTh label={t("est_amount")} column="total_amount" currentSort={sort} currentOrder={order} onSort={toggleSort} />
               <SortableTh label={t("status")} column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
               <SortableTh label={t("date")} column="created_at" currentSort={sort} currentOrder={order} onSort={toggleSort} />
@@ -427,12 +398,12 @@ export default function GrainSalesAdminView() {
                     <tr key={s.id} onClick={() => setSelectedSale(s)} className="cursor-pointer hover:bg-gray-50 transition-colors">
                       <td>
                         <div>
-                          <p className="font-semibold text-gray-800">{s.farmer_name}</p>
+                          <p className="font-semibold text-gray-800">{localizeName(s.farmer_name, i18n.language)}</p>
                           {s.farmer_phone && <p className="text-xs text-gray-400">{s.farmer_phone}</p>}
                         </div>
                       </td>
                       <td>
-                        <span className="font-semibold">{s.grain_type}</span>
+                        <span className="font-semibold">{localizeApiValue(t, s.grain_type, i18n.language)}</span>
                         <span className="ml-2 badge bg-gray-100 text-gray-600">{t('grade')} {s.grade}</span>
                       </td>
                       <td className="text-green-600 font-semibold">
@@ -522,7 +493,7 @@ export default function GrainSalesAdminView() {
                     searchPlaceholder="Search crop type..."
                     allowCustom
                     customPlaceholder="Type custom crop & press Enter..."
-                    options={allCropOptions.map((g) => ({ value: g, label: g }))}
+                    options={GRAIN_TYPES.map((g) => ({ value: g, label: g }))}
                     onChange={(val) => setForm(f => ({ ...f, grain_type: val }))}
                   />
                 </div>

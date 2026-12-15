@@ -10,7 +10,7 @@ import toast from 'react-hot-toast';
 import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
 import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, Tooltip, useModalDialog } from '@/components/ui';
-import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
+import { formatLocalizedDate, localizeName, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
 
 export default function ManageAdminsView() {

@@ -12,13 +12,14 @@ import toast from 'react-hot-toast';
 import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
 import { ConfirmDialog, GridSkeleton, PaginationBar, SearchableSelect, Tooltip, useModalDialog } from '@/components/ui';
+import { localizeApiValue } from '@/lib/i18nLabels';
 import { usePagination, paginateArray } from '@/hooks/usePagination';
 
 const CROP_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane', 'Turmeric', 'Chili'];
 const GRADES = ['A', 'B', 'C'] as const;
 
 export default function MarketRatesView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [showModal, setShowModal] = useState(false);
@@ -203,8 +204,8 @@ export default function MarketRatesView() {
         >
           <option value="crop:asc">{t('sort_crop_az', 'Sort: Crop (A-Z)')}</option>
           <option value="crop:desc">{t('sort_crop_za', 'Sort: Crop (Z-A)')}</option>
-          <option value="price:asc">{t('sort_price_low', 'Sort: Price (Low-High)')}</option>
-          <option value="price:desc">{t('sort_price_high', 'Sort: Price (High-Low)')}</option>
+          <option value="price:asc">{t('sort_price_low_high', 'Sort: Price (Low-High)')}</option>
+          <option value="price:desc">{t('sort_price_high_low', 'Sort: Price (High-Low)')}</option>
         </select>
       </div>
 
@@ -225,7 +226,7 @@ export default function MarketRatesView() {
                 <div className="p-4 bg-gradient-to-r from-primary-50 to-white border-b border-gray-100 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 bg-primary-100 rounded-xl flex items-center justify-center text-lg shrink-0">🌾</div>
-                    <h3 className="font-bold text-gray-800 text-lg truncate">{crop}</h3>
+                    <h3 className="font-bold text-gray-800 text-lg truncate">{localizeApiValue(t, crop, i18n.language)}</h3>
                   </div>
                   {user?.role === 'super_admin' && (
                     <div className="flex items-center gap-1.5 shrink-0">

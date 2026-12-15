@@ -12,6 +12,7 @@ import toast from 'react-hot-toast';
 import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
 import { ConfirmDialog, ListSkeleton, PaginationBar, SortableTh, TableSkeleton, Tooltip, useModalDialog } from '@/components/ui';
+import { localizeApiValue } from '@/lib/i18nLabels';
 import { usePagination, paginateArray, sortArray } from '@/hooks/usePagination';
 
 const SEED_GRADES = ['A', 'B', 'C'] as const;
@@ -99,7 +100,7 @@ function SeedThumb({ src, name }: { src?: string | null; name: string }) {
 }
 
 export default function SeedsInventoryView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [showModal, setShowModal] = useState(false);
@@ -469,7 +470,7 @@ export default function SeedsInventoryView() {
   const renderCompactGrades = (s: any) => {
     const entries = getGradeEntries(s);
     if (entries.length === 0) {
-      return <span className="text-xs text-gray-400">{t('standard', 'Standard')}</span>;
+      return <span className="text-xs text-gray-400">Standard</span>;
     }
     const first = entries[0];
     const remaining = entries.length - 1;
@@ -647,7 +648,7 @@ export default function SeedsInventoryView() {
                 <SortableTh label={t("seed_name")} column="name" currentSort={sort} currentOrder={order} onSort={toggleSort} className="px-3 py-3 min-w-[165px] max-w-[200px]" />
                 <th className="px-2.5 py-3 whitespace-nowrap max-w-[96px]">{t("variety")}</th>
                 <SortableTh label={t("price_per_kg")} column="price_per_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-2.5 py-3 text-right whitespace-nowrap" />
-                <th className="px-2.5 py-3 whitespace-nowrap">{t('grades_label', 'Grades')}</th>
+                <th className="px-2.5 py-3 whitespace-nowrap">{t('grades', 'Grades')}</th>
                 <SortableTh label={t("stock_qtl", "Stock (Qtl)")} column="stock_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-2.5 py-3 text-right whitespace-nowrap" />
                 <SortableTh label={t("on_hold", "On Hold")} column="on_hold_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-2.5 py-3 text-right whitespace-nowrap" />
                 <th className="px-2.5 py-3 whitespace-nowrap">{t("warehouse", "Warehouse")}</th>
@@ -683,7 +684,7 @@ export default function SeedsInventoryView() {
                               {s.name}
                             </p>
                             {s.crop_type && (
-                              <p className="text-[11px] text-gray-400 truncate">{s.crop_type}</p>
+                              <p className="text-[11px] text-gray-400 truncate">{localizeApiValue(t, s.crop_type, i18n.language)}</p>
                             )}
                             {s.description && (
                               <p className="text-[11px] text-gray-400 truncate" title={s.description}>
@@ -707,7 +708,7 @@ export default function SeedsInventoryView() {
                         </div>
                       </td>
                       <td className="px-2.5 py-2.5 align-middle text-right tabular-nums whitespace-nowrap">
-                        <span className="font-semibold text-amber-600">{((s.on_hold_kg || 0) / 100).toLocaleString('en-IN')} Qtl</span>
+                        <span className="font-semibold text-amber-600">{((s.on_hold_kg || 0) / 100).toLocaleString('en-IN')} {t('qtl', 'Qtl')}</span>
                       </td>
                       <td className="px-2.5 py-2.5 align-middle whitespace-nowrap">{renderCompactWarehouses(s)}</td>
                       <td className="px-2.5 py-2.5 align-middle whitespace-nowrap">
