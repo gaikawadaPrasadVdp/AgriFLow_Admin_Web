@@ -15,7 +15,7 @@ import FieldError from '@/components/shared/FieldError';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { PaginationBar, SortableTh, TableSkeleton, Tooltip, ListSkeleton, useModalDialog } from '@/components/ui';
 import { SettlePaymentModal, type SettlePaymentPayload } from '@/components/shared/SettlePaymentModal';
-import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
+import { formatLocalizedDate, localizeApiValue, localizeName, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
 
 function extractBillingBreakdown(tx: any) {
@@ -619,10 +619,10 @@ export default function BillingView() {
                     <tr key={tx.id}>
                       <td className="font-bold text-gray-800">{inv}</td>
                       <td>
-                        <p className="font-medium text-gray-700">{custName}</p>
+                        <p className="font-medium text-gray-700">{localizeName(custName, i18n.language)}</p>
                         <p className="text-[10px] text-gray-400">{formatLocalizedDate(tx.created_at, i18n.language)}</p>
                       </td>
-                      <td className="capitalize text-gray-600">{(tx.reference_type || 'ledger').replace('_', ' ')}</td>
+                      <td className="capitalize text-gray-600">{localizeApiValue(t, (tx.reference_type || 'ledger').replace('_', ' '), i18n.language)}</td>
                       <td className={`font-semibold tabular-nums ${tx.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
                         {tx.direction === 'credit' ? '+' : '-'} ₹{parseFloat(tx.amount || 0).toLocaleString('en-IN')}
                       </td>

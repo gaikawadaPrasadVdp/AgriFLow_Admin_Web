@@ -12,10 +12,11 @@ import FieldError from '@/components/shared/FieldError';
 import { useAuth } from '@/context/AuthContext';
 import { quintalsToKg, kgToQuintals } from '@/utils/units';
 import { CardSkeleton, ConfirmDialog, PaginationBar, Skeleton, useModalDialog } from '@/components/ui';
+import { localizeAddress, translateStatus } from '@/lib/i18nLabels';
 import { usePagination, paginateArray, sortArray } from '@/hooks/usePagination';
 
 export default function WarehouseView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const { page, pageSize, sort, order, setPage, setPageSize, setSortOrder } = usePagination(10, 'created_at', 'desc');
@@ -304,9 +305,9 @@ export default function WarehouseView() {
                       <div>
                         <div className="flex items-center gap-2">
                           <h3 className="font-bold text-gray-800 text-lg">{w.name}</h3>
-                          {w.is_active === false && <span className="badge badge-gray text-[10px]">Inactive</span>}
+                          {w.is_active === false && <span className="badge badge-gray text-[10px]">{translateStatus(t, 'inactive')}</span>}
                         </div>
-                        <p className="text-xs text-gray-500">{w.address}</p>
+                        <p className="text-xs text-gray-500">{localizeAddress(w.address, i18n.language)}</p>
                       </div>
                       <div className="flex items-center gap-1.5">
                         {canManageCatalog && (
@@ -335,7 +336,7 @@ export default function WarehouseView() {
                     <div className="warehouse-bar mb-2">
                       <div className={pct > 80 ? 'warehouse-fill-red' : pct > 60 ? 'warehouse-fill-yellow' : 'warehouse-fill-green'} style={{ width: `${Math.min(pct, 100)}%` }} />
                     </div>
-                    <div className="flex justify-between text-xs text-gray-500">
+                    <div className="flex items-center justify-between gap-2 text-xs text-gray-500">
                       <span>{t("used")}: {kgToQuintals(currentLoad, 1)} {t("qtl", "Qtl")}</span>
                       <span className="font-bold text-gray-800">{pct.toFixed(1)}% {t("full")}</span>
                       <span>{t("total")}: {kgToQuintals(totalCap, 1)} {t("qtl", "Qtl")}</span>

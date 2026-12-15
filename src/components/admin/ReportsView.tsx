@@ -428,7 +428,7 @@ export default function ReportsView() {
                   onClick={() => { setDateRange(r.id); resetPage(); }}
                   className={`tab-btn ${dateRange === r.id ? 'active' : ''}`}
                 >
-                  {r.label}
+                  {t(r.key, r.label)}
                 </button>
               ))}
               {dateRange === 'custom' && (

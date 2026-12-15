@@ -103,12 +103,20 @@ function parseVisitContent(visit: any): { notes: string | null; photos: string[]
   return { notes, photos, location };
 }
 
+function toPublicStorageFallback(url: string): string | null {
+  if (!url || !url.includes('/storage/v1/object/sign/')) return null;
+  const base = url.split('?')[0];
+  return base.replace('/storage/v1/object/sign/', '/storage/v1/object/public/');
+}
+
 function VisitCardPhoto({ photoUrl, onPreview }: { photoUrl: string; onPreview: (url: string) => void }) {
   const { t } = useTranslation();
   const [broken, setBroken] = useState(false);
+  const [activeSrc, setActiveSrc] = useState(photoUrl);
 
   useEffect(() => {
     setBroken(false);
+    setActiveSrc(photoUrl);
   }, [photoUrl]);
 
   if (broken) {
@@ -122,12 +130,19 @@ function VisitCardPhoto({ photoUrl, onPreview }: { photoUrl: string; onPreview: 
 
   return (
     <img
-      src={photoUrl}
+      src={activeSrc}
       alt="Completed visit"
       loading="lazy"
       decoding="async"
-      onError={() => setBroken(true)}
-      onClick={() => onPreview(photoUrl)}
+      onError={() => {
+        const fallback = toPublicStorageFallback(activeSrc);
+        if (fallback && fallback !== activeSrc) {
+          setActiveSrc(fallback);
+        } else {
+          setBroken(true);
+        }
+      }}
+      onClick={() => onPreview(activeSrc)}
       className="w-full h-28 object-cover rounded-lg border border-gray-200 cursor-pointer hover:opacity-90 transition-opacity"
     />
   );
@@ -144,21 +159,30 @@ function VisitAttachmentCard({
 }) {
   const { t } = useTranslation();
   const [broken, setBroken] = useState(false);
+  const [activeSrc, setActiveSrc] = useState(photoUrl);
 
   useEffect(() => {
     setBroken(false);
+    setActiveSrc(photoUrl);
   }, [photoUrl]);
 
   return (
     <div className="rounded-xl overflow-hidden border border-gray-200 bg-gray-50">
       {!broken ? (
         <img
-          src={photoUrl}
+          src={activeSrc}
           alt={`Field photo ${index + 1}`}
           loading="lazy"
           decoding="async"
-          onError={() => setBroken(true)}
-          onClick={() => onPreview(photoUrl)}
+          onError={() => {
+            const fallback = toPublicStorageFallback(activeSrc);
+            if (fallback && fallback !== activeSrc) {
+              setActiveSrc(fallback);
+            } else {
+              setBroken(true);
+            }
+          }}
+          onClick={() => onPreview(activeSrc)}
           className="w-full h-44 object-cover cursor-pointer hover:opacity-90 transition-opacity"
         />
       ) : (
@@ -170,12 +194,12 @@ function VisitAttachmentCard({
       <div className="px-3 py-2 bg-white border-t border-gray-100 flex items-center justify-between text-xs">
         <span className="font-medium text-gray-700">{t('field_photo', 'Field Photo')} {index + 1}</span>
         <a
-          href={photoUrl}
+          href={activeSrc}
           target="_blank"
           rel="noopener noreferrer"
           className="text-primary-600 font-semibold hover:underline"
         >
-          Open image
+          {t('open_image', 'Open image')}
         </a>
       </div>
     </div>
@@ -326,6 +350,10 @@ export default function FarmVisitsView() {
     setCompletingId(id);
     try {
       const baseNote = (visitReportText[id] || '').trim() || 'Farm visit verified and completed';
+      const preservedPhotoNotes = existingPhotos
+        .filter((u) => !baseNote.includes(u) && u !== selectedPhoto[id])
+        .map((u) => `\n[Field Photo]: ${u}`)
+        .join('');
       const photoUrlNote =
         selectedPhoto[id] && /^https?:\/\//i.test(selectedPhoto[id]) && !baseNote.includes(selectedPhoto[id])
           ? `\n[Field Photo]: ${selectedPhoto[id]}`
@@ -337,14 +365,22 @@ export default function FarmVisitsView() {
         targetVisit?.crop_address ||
         '';
       const locNote = resolvedLocation ? `\n[Visit Location]: ${resolvedLocation}` : '';
-      const reportNote = `${baseNote}${photoUrlNote}${locNote}`;
+      const reportNote = `${baseNote}${preservedPhotoNotes}${photoUrlNote}${locNote}`;
+      const resolvedImagePath =
+        selectedPhotoPath[id] ||
+        selectedPhoto[id] ||
+        targetVisit?.image_path ||
+        targetVisit?.photo_url ||
+        targetVisit?.image_url ||
+        existingPhotos[0] ||
+        null;
       const visitData: any = {
         status,
         actual_date: new Date().toISOString().split('T')[0],
         ...(acresVal !== undefined ? { verified_acres: acresVal } : {}),
         report: reportNote,
         diagnosis: visitDiagnosis[id] || null,
-        image_path: selectedPhotoPath[id] || selectedPhoto[id] || null,
+        ...(resolvedImagePath ? { image_path: resolvedImagePath } : {}),
       };
       await managerService.updateVisit(id, visitData, user?.id);
       toast.success('Visit marked as ' + formatVisitStatus(status));

@@ -10,7 +10,7 @@ import toast from 'react-hot-toast';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { kgToQuintals } from '@/utils/units';
 import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, Tooltip, useModalDialog } from '@/components/ui';
-import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
+import { formatLocalizedDate, localizeName, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -188,7 +188,7 @@ export default function SeedPurchasesView() {
               <div key={p.id} className="p-4 cursor-pointer" onClick={() => setSelectedPurchase(p)}>
                 <div className="flex justify-between items-start mb-1">
                   <div>
-                    <p className="font-semibold text-gray-800">{p.farmer_name}</p>
+                    <p className="font-semibold text-gray-800">{localizeName(p.farmer_name, i18n.language)}</p>
                     <p className="text-xs text-gray-500">{p.seed_name} · {kgToQuintals(p.quantity_kg, 2)} Qtl</p>
                   </div>
                   <span className={`badge ${statusBadge(p.payment_status)}`}>{translateStatus(t, p.payment_status)}</span>
@@ -240,7 +240,7 @@ export default function SeedPurchasesView() {
                     <div className="flex items-center gap-2">
                       <div className="w-7 h-7 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold text-xs">{p.farmer_name?.[0]}</div>
                       <div>
-                        <p className="text-sm font-semibold text-gray-800">{p.farmer_name}</p>
+                        <p className="text-sm font-semibold text-gray-800">{localizeName(p.farmer_name, i18n.language)}</p>
                         <p className="text-[10px] text-gray-400">{p.farmer_phone}</p>
                       </div>
                     </div>

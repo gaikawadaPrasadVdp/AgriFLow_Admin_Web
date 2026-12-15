@@ -505,7 +505,7 @@ export default function SeedsInventoryView() {
   const renderCompactGrades = (s: any) => {
     const entries = getGradeEntries(s);
     if (entries.length === 0) {
-      return <span className="text-xs text-gray-400">Standard</span>;
+      return <span className="text-xs text-gray-400">{localizeApiValue(t, 'Standard', i18n.language)}</span>;
     }
     const first = entries[0];
     const remaining = entries.length - 1;
@@ -537,7 +537,7 @@ export default function SeedsInventoryView() {
             aria-label={`View all ${entries.length} grade prices for ${s.name}`}
             className="inline-flex items-center px-2 py-0.5 rounded-md bg-gray-100 hover:bg-emerald-100 text-gray-700 hover:text-emerald-800 text-[11px] font-semibold transition-colors"
           >
-            +{remaining} more
+            +{remaining} {t('more_label', 'more')}
           </button>
         )}
       </div>
@@ -582,7 +582,7 @@ export default function SeedsInventoryView() {
             aria-label={`View all ${list.length} warehouses for ${s.name}`}
             className="inline-flex items-center px-2 py-0.5 rounded-md bg-gray-100 hover:bg-blue-100 text-gray-700 hover:text-blue-800 text-[11px] font-semibold transition-colors shrink-0"
           >
-            +{remaining} more
+            +{remaining} {t('more_label', 'more')}
           </button>
         )}
       </div>

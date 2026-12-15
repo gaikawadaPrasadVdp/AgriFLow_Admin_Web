@@ -5,11 +5,12 @@ import { useTranslation } from 'react-i18next';
 import marketService from '../../services/marketService';
 import { useAuth } from '../../context/AuthContext';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { localizeApiValue } from '@/lib/i18nLabels';
 
 const GRADES = ['A', 'B', 'C'];
 
 export default function LiveMarketRatesWidget() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [selectedCrop, setSelectedCrop] = useState(null);
@@ -84,7 +85,7 @@ export default function LiveMarketRatesWidget() {
                   >
                     <ArrowLeft size={14} /> {t('all_crops')}
                   </button>
-                  <span className="font-bold text-gray-800 text-sm truncate">{activeCropEntry.crop}</span>
+                  <span className="font-bold text-gray-800 text-sm truncate">{localizeApiValue(t, activeCropEntry.crop, i18n.language)}</span>
                 </div>
                 {GRADES.map((grade) => {
                   const rate = activeCropEntry.grades[grade];
@@ -114,7 +115,7 @@ export default function LiveMarketRatesWidget() {
                     onClick={() => setSelectedCrop(crop)}
                     className="w-full text-left bg-white p-3 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between group hover:border-primary-300 hover:bg-primary-50/30 transition-colors"
                   >
-                    <span className="font-bold text-gray-800 text-sm">{crop}</span>
+                    <span className="font-bold text-gray-800 text-sm">{localizeApiValue(t, crop, i18n.language)}</span>
                     <ChevronRight size={16} className="text-gray-400 group-hover:text-primary-600 transition-colors" />
                   </button>
                 ))}

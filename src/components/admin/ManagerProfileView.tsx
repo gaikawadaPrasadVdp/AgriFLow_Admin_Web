@@ -394,7 +394,7 @@ export default function ManagerProfileView() {
                 type={showConfirm ? 'text' : 'password'}
                 value={confirmPwd}
                 onChange={e => { setConfirmPwd(e.target.value); setSuccess(false); }}
-                placeholder="Re-enter new password"
+                placeholder={t('re_enter_new_password', 'Re-enter new password')}
                 className={`input-field pl-10 pr-10 ${
                   confirmPwd && confirmPwd !== newPwd ? 'border-red-300 bg-red-50' :
                   confirmPwd && confirmPwd === newPwd ? 'border-green-300 bg-green-50' : ''
@@ -429,7 +429,7 @@ export default function ManagerProfileView() {
             {loading ? (
               <div className="w-5 h-5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
             ) : (
-              <><KeyRound size={16} /> Update Password</>
+              <><KeyRound size={16} /> {t('update_password', 'Update Password')}</>
             )}
           </button>
         </form>
@@ -439,9 +439,9 @@ export default function ManagerProfileView() {
       <div className="glass-card p-6 mt-6 space-y-5">
         <div>
           <h2 className="text-base font-bold text-gray-800 flex items-center gap-2">
-            <Bell size={18} className="text-primary-600" /> Notification Preferences &amp; Legal
+            <Bell size={18} className="text-primary-600" /> {t('notif_prefs_legal', 'Notification Preferences & Legal')}
           </h2>
-          <p className="text-xs text-gray-500 mt-0.5">Manage local device notification preferences and review legal terms</p>
+          <p className="text-xs text-gray-500 mt-0.5">{t('notif_prefs_legal_desc', 'Manage local device notification preferences and review legal terms')}</p>
         </div>
 
         <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl bg-gray-50/50">
@@ -449,20 +449,20 @@ export default function ManagerProfileView() {
             {
               key: 'push' as const,
               storageKey: 'agriflow_pref_push',
-              label: 'Push & real-time alerts',
-              desc: 'Show live operational toast alerts while working in the portal.',
+              label: t('push_realtime_alerts', 'Push & real-time alerts'),
+              desc: t('push_realtime_alerts_desc', 'Show live operational toast alerts while working in the portal.'),
             },
             {
               key: 'email' as const,
               storageKey: 'agriflow_pref_email',
-              label: 'Email alert digest',
-              desc: 'Keep email summaries enabled for administrative updates.',
+              label: t('email_alert_digest', 'Email alert digest'),
+              desc: t('email_alert_digest_desc', 'Keep email summaries enabled for administrative updates.'),
             },
             {
               key: 'lowStock' as const,
               storageKey: 'agriflow_pref_low_stock',
-              label: 'Low seed stock alerts (< 500 kg)',
-              desc: 'Highlight low-stock alerts when inventory drops below 5 quintals.',
+              label: t('low_seed_stock_alerts', 'Low seed stock alerts (< 500 kg)'),
+              desc: t('low_seed_stock_alerts_desc', 'Highlight low-stock alerts when inventory drops below 5 quintals.'),
             },
           ].map((item) => (
             <label
@@ -489,7 +489,7 @@ export default function ManagerProfileView() {
             className="flex items-center justify-between p-3 rounded-xl border border-gray-200 hover:border-primary-300 hover:bg-primary-50/40 transition-colors text-sm font-medium text-gray-700"
           >
             <span className="flex items-center gap-2">
-              <FileText size={15} className="text-gray-400" /> Terms of Service
+              <FileText size={15} className="text-gray-400" /> {t('terms_of_service', 'Terms of Service')}
             </span>
             <ExternalLink size={14} className="text-gray-400" />
           </Link>
@@ -498,7 +498,7 @@ export default function ManagerProfileView() {
             className="flex items-center justify-between p-3 rounded-xl border border-gray-200 hover:border-primary-300 hover:bg-primary-50/40 transition-colors text-sm font-medium text-gray-700"
           >
             <span className="flex items-center gap-2">
-              <Shield size={15} className="text-gray-400" /> Privacy Policy
+              <Shield size={15} className="text-gray-400" /> {t('privacy_policy', 'Privacy Policy')}
             </span>
             <ExternalLink size={14} className="text-gray-400" />
           </Link>

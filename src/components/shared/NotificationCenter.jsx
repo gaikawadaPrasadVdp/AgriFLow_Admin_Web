@@ -331,7 +331,7 @@ export default function NotificationCenter() {
             )}
           </div>
           <div className="p-2 text-center border-t border-gray-100 bg-gray-50">
-            <p className="text-[10px] text-gray-400">Updates every 30 seconds</p>
+            <p className="text-[10px] text-gray-400">{t('updates_every_30s', 'Updates every 30 seconds')}</p>
           </div>
         </div>
       )}

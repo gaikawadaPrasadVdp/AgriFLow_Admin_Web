@@ -12,7 +12,7 @@ import FieldError from '@/components/shared/FieldError';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
 import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, useModalDialog } from '@/components/ui';
 import { SettlePaymentModal, type SettlePaymentPayload } from '@/components/shared/SettlePaymentModal';
-import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
+import { formatLocalizedDate, localizeName, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
 
 function escapeHtml(val: unknown): string {
@@ -455,7 +455,7 @@ export default function CreditsAdminView() {
                   >
                     <td className="text-sm">{formatLocalizedDate(tx.created_at, i18n.language)}</td>
                     <td>
-                      <div className="font-semibold text-gray-800">{tx.farmer_name}</div>
+                      <div className="font-semibold text-gray-800">{localizeName(tx.farmer_name, i18n.language)}</div>
                       <div className="text-xs text-gray-500">{tx.phone}</div>
                     </td>
                     <td className={`font-bold ${tx.direction === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
