@@ -842,10 +842,16 @@ export default function FarmVisitsView() {
     if (match) setDetailVisit(match);
   }, [focusId, visits]);
 
+  const getResolvedAcres = (v: any): number | null => {
+    const raw = v?.verified_acres ?? v?.crop_acres ?? v?.farmer_acres ?? v?.acres;
+    if (raw == null || raw === '') return null;
+    const num = parseFloat(String(raw));
+    return !isNaN(num) && num > 0 ? num : null;
+  };
+
   const totalDisplayedAcres = useMemo(() => {
     return allDateFiltered.reduce((sum: number, v: any) => {
-      const acres = parseFloat(v.verified_acres ?? v.crop_acres ?? v.farmer_acres ?? v.acres ?? 0);
-      return sum + (isNaN(acres) ? 0 : acres);
+      return sum + (getResolvedAcres(v) ?? 0);
     }, 0);
   }, [allDateFiltered]);
 
@@ -1292,12 +1298,19 @@ export default function FarmVisitsView() {
                       <dt className="text-gray-500 shrink-0">{t('sowing_date', 'Sowed')}</dt>
                       <dd className="text-gray-700 text-right">{detailVisit.sowing_date ? formatLocalizedDate(detailVisit.sowing_date, i18n.language) : 'N/A'}</dd>
                     </div>
-                    {detailVisit.verified_acres != null && (
-                      <div className="flex items-start justify-between gap-3">
-                        <dt className="text-gray-500 shrink-0">{t('verified_acres', 'Verified Acres')}</dt>
-                        <dd className="font-semibold text-gray-900 text-right tabular-nums">{detailVisit.verified_acres}</dd>
-                      </div>
-                    )}
+                    {(() => {
+                      const resolvedAcres = getResolvedAcres(detailVisit);
+                      return (
+                        <div className="flex items-start justify-between gap-3">
+                          <dt className="text-gray-500 shrink-0">{t('acres_label', 'Acres')}</dt>
+                          <dd className={`text-right tabular-nums ${resolvedAcres != null ? 'font-semibold text-gray-900' : 'text-amber-700 font-medium text-xs'}`}>
+                            {resolvedAcres != null
+                              ? `${resolvedAcres} ${t('acres_lower', 'acres')}`
+                              : t('acres_not_registered', 'Not registered — register in Farmer profile')}
+                          </dd>
+                        </div>
+                      );
+                    })()}
                     <div className="flex items-start justify-between gap-3 pt-1 border-t border-gray-200/70">
                       <dt className="text-gray-500 shrink-0">{t('address', 'Address')}</dt>
                       <dd className="text-gray-700 text-right break-words">{detailVisit.crop_address ? localizeAddress(detailVisit.crop_address, i18n.language) : 'N/A'}</dd>
@@ -1435,20 +1448,27 @@ export default function FarmVisitsView() {
                         <option value="Water Stress">Water Stress</option>
                       </select>
                     </div>
-                    <div>
-                      <label className="label text-xs">{t('verified_acres', 'Verified Acres (From Farmer)')}</label>
-                      <input
-                        type="text"
-                        readOnly
-                        disabled
-                        value={
-                          (detailVisit.verified_acres ?? detailVisit.crop_acres ?? detailVisit.farmer_acres ?? detailVisit.acres) != null
-                            ? `${detailVisit.verified_acres ?? detailVisit.crop_acres ?? detailVisit.farmer_acres ?? detailVisit.acres} ${t('acres_lower', 'acres')}`
-                            : t('not_specified', 'Not specified')
-                        }
-                        className="input-field min-h-[42px] py-2 text-sm bg-gray-100 text-gray-700 cursor-not-allowed"
-                      />
-                    </div>
+                    {(() => {
+                      const resolvedAcres = getResolvedAcres(detailVisit);
+                      return (
+                        <div>
+                          <label className="label text-xs">{t('verified_acres', 'Verified Acres (From Farmer)')}</label>
+                          <input
+                            type="text"
+                            readOnly
+                            disabled
+                            value={
+                              resolvedAcres != null
+                                ? `${resolvedAcres} ${t('acres_lower', 'acres')}`
+                                : t('acres_not_registered', 'Not registered — register in Farmer profile')
+                            }
+                            className={`input-field min-h-[42px] py-2 text-sm cursor-not-allowed ${
+                              resolvedAcres != null ? 'bg-gray-100 text-gray-700' : 'bg-amber-50 text-amber-700 border-amber-200'
+                            }`}
+                          />
+                        </div>
+                      );
+                    })()}
                   </div>
                   <div>
                     <label className="label text-xs">Inspection Notes / Observations</label>
