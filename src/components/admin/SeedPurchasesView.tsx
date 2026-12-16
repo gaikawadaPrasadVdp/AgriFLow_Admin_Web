@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
@@ -12,6 +12,7 @@ import { kgToQuintals } from '@/utils/units';
 import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, Tooltip, useModalDialog } from '@/components/ui';
 import { formatLocalizedDate, localizeName, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
+import { useNotificationFocus } from '@/hooks/useNotificationFocus';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
@@ -35,13 +36,25 @@ export default function SeedPurchasesView() {
     () => { setRejectTarget(null); setRejectReason(''); setRejectError(null); }
   );
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
+  const { focusId, clearFocus } = useNotificationFocus();
 
   const { data: purchasesResult, isLoading: loading, isFetching, isError } = useQuery<any>({
     queryKey: ['admin-seed-purchases', page, pageSize, statusFilter, search, sort, order],
     queryFn: () => adminService.getSeedPurchasesPaginated({ page, page_size: pageSize, status: statusFilter, search, sort, order }),
     placeholderData: keepPreviousData,
   });
-  const filtered = purchasesResult?.items || [];
+  const rawPurchases = useMemo(() => purchasesResult?.items || [], [purchasesResult]);
+  const filtered = useMemo(() => {
+    if (!focusId) return rawPurchases;
+    const exact = rawPurchases.filter((p: any) => String(p.id) === String(focusId));
+    return exact.length > 0 ? exact : rawPurchases;
+  }, [rawPurchases, focusId]);
+
+  useEffect(() => {
+    if (!focusId) return;
+    const match = rawPurchases.find((p: any) => String(p.id) === String(focusId));
+    if (match) setSelectedPurchase(match);
+  }, [focusId, rawPurchases]);
   const pagination = purchasesResult?.pagination || { page, page_size: pageSize, total: filtered.length, total_pages: 1 };
 
   const statusBadge = (s: string) => ({ paid: 'badge-green', pending: 'badge-yellow', failed: 'badge-red' }[s] || 'badge-gray');
@@ -165,6 +178,11 @@ export default function SeedPurchasesView() {
           <h1 className="page-title">{t('seed_purchases') || 'Seed Purchases'}</h1>
           <p className="page-subtitle">{t('seed_purchases_desc') || 'View all seed purchases by farmers'}</p>
         </div>
+        {focusId && (
+          <button type="button" onClick={clearFocus} className="btn-secondary text-xs">
+            {t('show_all', 'Show all')}
+          </button>
+        )}
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3 mb-5">

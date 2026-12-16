@@ -103,7 +103,7 @@ export default function DashboardView() {
             <span className="text-xs text-slate-400">{t('seed_plus_grain_sales')}</span>
           </div>
           {monthlyData.length ? (
-            <ResponsiveContainer width="100%" height={245}>
+            <ResponsiveContainer width="100%" height={245} minWidth={0} minHeight={245}>
               <AreaChart data={monthlyData}>
                 <defs>
                   <linearGradient id="dashboardRevenue" x1="0" y1="0" x2="0" y2="1">

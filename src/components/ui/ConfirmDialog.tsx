@@ -13,6 +13,7 @@ export interface ConfirmDialogProps {
   variant?: 'danger' | 'warning' | 'primary';
   previewItems?: { label: string; value: string }[];
   isLoading?: boolean;
+  children?: React.ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -30,6 +31,7 @@ export function ConfirmDialog({
   variant = 'danger',
   previewItems,
   isLoading = false,
+  children,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -108,6 +110,8 @@ export function ConfirmDialog({
               ))}
             </div>
           )}
+
+          {children}
         </div>
 
         <div className="modal-footer">

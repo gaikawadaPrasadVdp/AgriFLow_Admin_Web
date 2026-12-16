@@ -358,7 +358,7 @@ export default function ReportsView() {
               {t('revenue_by_month')}
             </h3>
             {hasRevenueData ? (
-              <ResponsiveContainer width="100%" height={300}>
+              <ResponsiveContainer width="100%" height={300} minWidth={0} minHeight={300}>
                 <BarChart data={monthlySales}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
                   <XAxis dataKey="month" tick={{ fontSize: 12 }} axisLine={false} tickLine={false} />
@@ -381,7 +381,7 @@ export default function ReportsView() {
           <h3 className="section-title">{t('active_crop_distribution')}</h3>
           {cropDistribution.length > 0 ? (
             <div className="flex items-center h-[300px]">
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={260}>
                 <PieChart style={{ outline: 'none' }}>
                   <Pie data={cropDistribution} innerRadius={80} outerRadius={110} paddingAngle={2} dataKey="value" style={{ outline: 'none' }}>
                     {cropDistribution.map((_: any, i: number) => <Cell key={`cell-${i}`} fill={COLORS[i % COLORS.length]} style={{ outline: 'none' }} />)}

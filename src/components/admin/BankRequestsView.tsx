@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
@@ -10,12 +10,14 @@ import toast from 'react-hot-toast';
 import { TableSkeleton, PaginationBar, SortableTh, Tooltip, useModalDialog } from '@/components/ui';
 import { formatLocalizedDate, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
+import { useNotificationFocus } from '@/hooks/useNotificationFocus';
 
 export default function BankRequestsView() {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'requested_at', 'desc');
+  const { focusId, clearFocus } = useNotificationFocus();
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -43,7 +45,12 @@ export default function BankRequestsView() {
     enabled: isSuperAdmin,
     placeholderData: keepPreviousData,
   });
-  const requests = data?.items || [];
+  const rawRequests = useMemo(() => data?.items || [], [data]);
+  const requests = useMemo(() => {
+    if (!focusId) return rawRequests;
+    const exact = rawRequests.filter((r: any) => String(r.id) === String(focusId));
+    return exact.length > 0 ? exact : rawRequests;
+  }, [rawRequests, focusId]);
   const pagination = data?.pagination || { page, page_size: pageSize, total: requests.length, total_pages: 1 };
 
   const handleReviewSubmit = async (e: React.FormEvent) => {

@@ -8,6 +8,8 @@ import { useAuth } from '@/context/AuthContext';
 import { Search, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { BRAND_NAME, BRAND_LOGO_DATA_URI } from '@/utils/brandLogo';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton } from '@/components/ui';
 import { formatLocalizedDateTime, localizeName, translateRole } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
@@ -48,87 +50,43 @@ export default function EventLogsView() {
       return;
     }
 
-    const escapeHtml = (v: unknown) =>
-      String(v ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+    const pageWidth = doc.internal.pageSize.getWidth();
 
-    const title = 'System Event Logs';
-    const tableHeaders = ['Timestamp', 'Manager', 'Action', 'Entity Affected', 'Details'];
-    
-    const tableRows = filtered.map((l: any) => {
-      const date = new Date(l.timestamp * 1000).toLocaleString('en-IN');
-      return `<tr>
-        <td>${escapeHtml(date)}</td>
-        <td>${escapeHtml(l.manager)}</td>
-        <td>${escapeHtml(l.action)}</td>
-        <td>${escapeHtml(l.entity)}</td>
-        <td>${escapeHtml(l.details)}</td>
-      </tr>`;
-    }).join('');
+    try {
+      doc.addImage(BRAND_LOGO_DATA_URI, 'JPEG', 36, 28, 32, 32);
+    } catch {
+      // Ignore logo decode failure
+    }
+    doc.setFontSize(16);
+    doc.setTextColor(22, 163, 74);
+    doc.text(BRAND_NAME, 76, 44);
+    doc.setFontSize(10);
+    doc.setTextColor(100, 116, 139);
+    doc.text('System Event Logs', 76, 58);
 
-    const htmlContent = `
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>${title}</title>
-    <style>
-        body { font-family: 'Inter', sans-serif; padding: 40px; color: #333; background: #f8fafc; }
-        .report-container { background: #fff; padding: 40px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); max-width: 1000px; margin: auto; }
-        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #16a34a; padding-bottom: 20px; margin-bottom: 30px; }
-        .logo { font-size: 20px; font-weight: bold; color: #16a34a; display: flex; align-items: center; gap: 10px; }
-        .logo img { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; }
-        .report-title { font-size: 24px; font-weight: bold; color: #1f2937; text-transform: uppercase; letter-spacing: 1px; }
-        .meta { font-size: 14px; color: #64748b; margin-bottom: 30px; }
-        table { width: 100%; border-collapse: collapse; margin-bottom: 30px; }
-        th { text-align: left; padding: 12px; background: #f1f5f9; color: #475569; font-size: 13px; text-transform: uppercase; border-radius: 4px; border: 1px solid #e2e8f0; }
-        td { padding: 12px; border: 1px solid #e2e8f0; font-size: 14px; color: #1e293b; }
-        tr:nth-child(even) { background-color: #f8fafc; }
-        .footer { text-align: center; color: #64748b; font-size: 13px; margin-top: 50px; border-top: 1px solid #e2e8f0; padding-top: 20px; }
-    </style>
-</head>
-<body>
-    <div class="report-container">
-        <div class="header">
-            <div class="logo"><img src="${BRAND_LOGO_DATA_URI}" alt="${BRAND_NAME}" />${BRAND_NAME}</div>
-            <div class="report-title">${title}</div>
-        </div>
-        <div class="meta">
-            <strong>Generated On:</strong> ${new Date().toLocaleString('en-IN')}<br>
-            <strong>Status:</strong> Official Log Export
-        </div>
-        <table>
-            <thead>
-                <tr>
-                    ${tableHeaders.map(h => `<th>${h}</th>`).join('')}
-                </tr>
-            </thead>
-            <tbody>
-                ${tableRows}
-            </tbody>
-        </table>
-        <div class="footer">
-            ${BRAND_NAME} Management System &copy; ${new Date().getFullYear()}<br>
-            <small>This log export is system generated.</small>
-        </div>
-    </div>
-</body>
-</html>`;
+    doc.setFontSize(9);
+    doc.text(`Generated On: ${new Date().toLocaleString('en-IN')}`, pageWidth - 36, 42, { align: 'right' });
+    doc.text(`Total Records: ${filtered.length}`, pageWidth - 36, 56, { align: 'right' });
 
-    const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `EventLogs_${new Date().toISOString().split('T')[0]}.html`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast.success(t('logs_downloaded') || 'Logs downloaded successfully');
+    autoTable(doc, {
+      startY: 76,
+      head: [['Timestamp', 'Manager', 'Action', 'Entity Affected', 'Details']],
+      body: filtered.map((l: any) => [
+        new Date(l.timestamp * 1000).toLocaleString('en-IN'),
+        l.role && l.role !== '-' ? `${l.manager} (${l.role})` : (l.manager || 'System'),
+        l.action || '-',
+        l.entity || '-',
+        l.details || '-',
+      ]),
+      styles: { fontSize: 8.5, cellPadding: 5, textColor: [30, 41, 59] },
+      headStyles: { fillColor: [22, 163, 74], textColor: [255, 255, 255], fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      margin: { left: 36, right: 36 },
+    });
+
+    doc.save(`EventLogs_${new Date().toISOString().split('T')[0]}.pdf`);
+    toast.success(t('logs_downloaded') || 'Logs PDF downloaded successfully');
   };
 
   if (user && !isSuperAdmin) {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
@@ -12,6 +12,7 @@ import { quintalsToKg, kgToQuintals } from '@/utils/units';
 import { ListSkeleton, Modal, PaginationBar, SearchableSelect, SortableTh, TableSkeleton, WorkflowStepper, useModalDialog } from '@/components/ui';
 import { formatLocalizedDate, localizeApiValue, localizeName, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
+import { useNotificationFocus } from '@/hooks/useNotificationFocus';
 
 const GRAIN_TYPES = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Groundnut', 'Sugarcane', 'Turmeric', 'Chili'];
 
@@ -22,6 +23,7 @@ export default function GrainSalesAdminView() {
   const canManageGrainSales =
     user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'manager';
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
+  const { focusId, clearFocus } = useNotificationFocus();
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -78,7 +80,18 @@ export default function GrainSalesAdminView() {
     enabled: !!user?.id,
     placeholderData: keepPreviousData,
   });
-  const sales = salesResult?.items || [];
+  const rawSales = useMemo(() => salesResult?.items || [], [salesResult]);
+  const sales = useMemo(() => {
+    if (!focusId) return rawSales;
+    const exact = rawSales.filter((s: any) => String(s.id) === String(focusId));
+    return exact.length > 0 ? exact : rawSales;
+  }, [rawSales, focusId]);
+
+  useEffect(() => {
+    if (!focusId) return;
+    const match = rawSales.find((s: any) => String(s.id) === String(focusId));
+    if (match) setSelectedSale(match);
+  }, [focusId, rawSales]);
   const pagination = salesResult?.pagination || { page, page_size: pageSize, total: sales.length, total_pages: 1 };
 
   const { data: farmersData, isLoading: farmersLoading } = useQuery<any>({

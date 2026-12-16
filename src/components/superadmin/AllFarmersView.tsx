@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslation } from 'react-i18next';
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
 import managerService from '@/services/managerService';
@@ -12,6 +12,7 @@ import validators, { sanitizeMobileInput } from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
 import { ConfirmDialog, ListSkeleton, PaginationBar, Skeleton, SortableTh, TableSkeleton, useModalDialog } from '@/components/ui';
 import { usePagination } from '@/hooks/usePagination';
+import { useNotificationFocus } from '@/hooks/useNotificationFocus';
 
 export default function AllFarmersView() {
   const { t } = useTranslation();
@@ -61,6 +62,13 @@ export default function AllFarmersView() {
     createSaving
   );
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'created_at', 'desc');
+  const { focusId, focusQuery, clearFocus } = useNotificationFocus();
+
+  useEffect(() => {
+    if (focusQuery && !focusId && !search) {
+      setSearch(focusQuery);
+    }
+  }, [focusQuery, focusId, search]);
 
   const openFarmerDetails = async (farmer: any) => {
     setSelectedFarmer(farmer);
@@ -323,7 +331,21 @@ export default function AllFarmersView() {
     queryFn: () => adminService.getFarmersPaginated({ page, page_size: pageSize, search, sort, order }),
     placeholderData: keepPreviousData,
   });
-  const farmers = farmersResult?.items || [];
+  const rawFarmers = useMemo(() => farmersResult?.items || [], [farmersResult]);
+  const farmers = useMemo(() => {
+    if (!focusId) return rawFarmers;
+    const exact = rawFarmers.filter((f: any) => String(f.id) === String(focusId));
+    return exact.length > 0 ? exact : rawFarmers;
+  }, [rawFarmers, focusId]);
+
+  useEffect(() => {
+    if (!focusId) return;
+    const match = rawFarmers.find((f: any) => String(f.id) === String(focusId));
+    if (match) {
+      openFarmerDetails(match);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId, rawFarmers]);
   const pagination = farmersResult?.pagination || { page, page_size: pageSize, total: farmers.length, total_pages: 1 };
 
   if (isError) {

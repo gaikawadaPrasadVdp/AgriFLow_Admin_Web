@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import managerService from '@/services/managerService';
@@ -11,6 +11,7 @@ import { kgToQuintals, quintalsToKg } from '@/utils/units';
 import { ListSkeleton, Modal, PaginationBar, SortableTh, TableSkeleton, WorkflowStepper, useModalDialog } from '@/components/ui';
 import { formatLocalizedDate, localizeApiValue, localizeName, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
+import { useNotificationFocus } from '@/hooks/useNotificationFocus';
 
 const STATUS_META: Record<string, { key: string; badge: string }> = {
   pending:   { key: 'pending',   badge: 'bg-yellow-100 text-yellow-700 border border-yellow-200' },
@@ -41,6 +42,13 @@ export default function BookingSlotsView() {
   const [search, setSearch]               = useState('');
   const [filter, setFilter]               = useState('all');
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage, toggleSort } = usePagination(20, 'booking_date', 'asc');
+  const { focusId, focusQuery, clearFocus } = useNotificationFocus();
+
+  useEffect(() => {
+    if (focusQuery && !focusId && !search) {
+      setSearch(focusQuery);
+    }
+  }, [focusQuery, focusId, search]);
   const [selectedSlot, setSelectedSlot]   = useState<any>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [inspectTarget, setInspectTarget] = useState<any>(null);
@@ -135,8 +143,7 @@ export default function BookingSlotsView() {
     placeholderData: keepPreviousData,
   });
   const rawItems = slotsResult?.items || [];
-  // Show date-wise list with present date (today) first, then upcoming dates, then past dates
-  const filtered = useMemo(() => {
+  const sortedItems = useMemo(() => {
     const todayStr = new Date().toISOString().split('T')[0];
     return [...rawItems].sort((a: any, b: any) => {
       const da = String(a.booking_date || '').slice(0, 10);
@@ -155,6 +162,17 @@ export default function BookingSlotsView() {
       return 0;
     });
   }, [rawItems]);
+  const filtered = useMemo(() => {
+    if (!focusId) return sortedItems;
+    const exact = sortedItems.filter((s: any) => String(s.id) === String(focusId));
+    return exact.length > 0 ? exact : sortedItems;
+  }, [sortedItems, focusId]);
+
+  useEffect(() => {
+    if (!focusId) return;
+    const match = sortedItems.find((s: any) => String(s.id) === String(focusId));
+    if (match) setSelectedSlot(match);
+  }, [focusId, sortedItems]);
   const pagination = slotsResult?.pagination || { page, page_size: pageSize, total: filtered.length, total_pages: 1 };
 
   const handleAction = async (id: string, status: string) => {
@@ -180,6 +198,11 @@ export default function BookingSlotsView() {
           <h1 className="page-title">{t('booking_slot', 'Booking Slot')}</h1>
           <p className="page-subtitle">{t('booking_slots_desc', "Approve or reject farmer delivery slot requests (today's bookings shown first)")}</p>
         </div>
+        {focusId && (
+          <button type="button" onClick={clearFocus} className="btn-secondary text-xs">
+            {t('show_all', 'Show all bookings')}
+          </button>
+        )}
       </div>
 
       {/* Search + Filter */}

@@ -16,6 +16,20 @@ export const warehouseService = {
     }));
   },
 
+  async getWarehouseById(warehouseId) {
+    const res = await apiClient.get(API_ENDPOINTS.WAREHOUSES.BY_ID(warehouseId));
+    const w = res?.data || res || {};
+    return {
+      ...w,
+      total_capacity_kg: parseFloat(w.total_capacity_kg || w.capacity || 0),
+      current_load_kg: parseFloat(w.current_load_kg || 0),
+      inventory: (Array.isArray(w.inventory) ? w.inventory : (Array.isArray(w.warehouse_inventory) ? w.warehouse_inventory : [])).map((inv) => ({
+        ...inv,
+        quantity_kg: parseFloat(inv.quantity_kg || 0),
+      })),
+    };
+  },
+
   async createWarehouse(whData) {
     const { name, address, total_capacity_kg, capacity_quintals } = whData;
     const capacity = total_capacity_kg !== undefined ? total_capacity_kg : (capacity_quintals ? capacity_quintals * 100 : 0);

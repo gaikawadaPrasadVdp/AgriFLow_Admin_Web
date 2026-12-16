@@ -246,6 +246,12 @@ describe('Role-Based Access Control (Admin vs Manager) & Workflows', () => {
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     expect(deleteSeedMock).not.toHaveBeenCalled();
 
+    // Without a reason, delete should not submit
+    fireEvent.click(screen.getByRole('button', { name: 'Delete "Sona Masoori"' }));
+    expect(deleteSeedMock).not.toHaveBeenCalled();
+
+    // Enter deletion reason and confirm
+    fireEvent.change(screen.getByLabelText(/Deletion Reason/i), { target: { value: 'Discontinued variety' } });
     fireEvent.click(screen.getByRole('button', { name: 'Delete "Sona Masoori"' }));
     expect(deleteSeedMock).toHaveBeenCalledWith('seed-1');
   });

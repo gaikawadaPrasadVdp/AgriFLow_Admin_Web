@@ -15,6 +15,7 @@ import { useAuth } from '@/context/AuthContext';
 import { GridSkeleton, PaginationBar, SearchableSelect, useModalDialog } from '@/components/ui';
 import FieldError from '@/components/shared/FieldError';
 import { usePagination } from '@/hooks/usePagination';
+import { useNotificationFocus } from '@/hooks/useNotificationFocus';
 import {
   formatLocalizedDate,
   localizeAddress,
@@ -120,12 +121,7 @@ function VisitCardPhoto({ photoUrl, onPreview }: { photoUrl: string; onPreview: 
   }, [photoUrl]);
 
   if (broken) {
-    return (
-      <div className="w-full h-28 rounded-lg border border-gray-200 bg-gray-50 flex flex-col items-center justify-center gap-1 text-gray-400">
-        <ImageIcon size={18} className="text-gray-300" />
-        <span className="text-[11px] font-medium text-gray-500">{t('photo_unavailable', 'Photo unavailable')}</span>
-      </div>
-    );
+    return null;
   }
 
   return (
@@ -233,7 +229,9 @@ export default function FarmVisitsView() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const { page, pageSize, sort, order, setPage, setPageSize, resetPage } = usePagination(12, 'scheduled_date', 'asc');
+  const { focusId, clearFocus } = useNotificationFocus();
   const [selectedPhoto, setSelectedPhoto] = useState<Record<string, string>>({});
+  const [selectedPhotoPreview, setSelectedPhotoPreview] = useState<Record<string, string>>({});
   const [selectedPhotoPath, setSelectedPhotoPath] = useState<Record<string, string>>({});
   const [selectedPhotoLocation, setSelectedPhotoLocation] = useState<Record<string, string>>({});
   const [visitReportText, setVisitReportText] = useState<Record<string, string>>({});
@@ -339,14 +337,9 @@ export default function FarmVisitsView() {
     if (status === 'completed' && !hasUploadedPhoto) {
       return toast.error('Please upload or capture a field photo before marking this visit as completed.');
     }
-    const rawAcres = (visitAcres[id] || '').trim();
-    if (rawAcres) {
-      const parsed = parseFloat(rawAcres);
-      if (isNaN(parsed) || parsed <= 0) {
-        return toast.error('Verified acres must be greater than 0');
-      }
-    }
-    const acresVal = rawAcres ? parseFloat(rawAcres) : undefined;
+    const rawFarmerAcres = targetVisit?.verified_acres ?? targetVisit?.crop_acres ?? targetVisit?.farmer_acres ?? targetVisit?.acres;
+    const parsedFarmerAcres = rawFarmerAcres != null && rawFarmerAcres !== '' ? parseFloat(String(rawFarmerAcres)) : undefined;
+    const acresVal = parsedFarmerAcres !== undefined && !isNaN(parsedFarmerAcres) && parsedFarmerAcres > 0 ? parsedFarmerAcres : undefined;
     setCompletingId(id);
     try {
       const baseNote = (visitReportText[id] || '').trim() || 'Farm visit verified and completed';
@@ -386,6 +379,7 @@ export default function FarmVisitsView() {
       toast.success('Visit marked as ' + formatVisitStatus(status));
       stopCamera();
       setSelectedPhoto(prev => { const n = { ...prev }; delete n[id]; return n; });
+      setSelectedPhotoPreview(prev => { const n = { ...prev }; delete n[id]; return n; });
       setSelectedPhotoPath(prev => { const n = { ...prev }; delete n[id]; return n; });
       setSelectedPhotoLocation(prev => { const n = { ...prev }; delete n[id]; return n; });
       setVisitReportText(prev => { const n = { ...prev }; delete n[id]; return n; });
@@ -630,6 +624,38 @@ export default function FarmVisitsView() {
       img.src = dataUrl;
     });
 
+  const normalizeImageToJpeg = (dataUrl: string, orientation = 1): Promise<string> =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const swap = orientation >= 5 && orientation <= 8;
+        const w = swap ? img.height : img.width;
+        const h = swap ? img.width : img.height;
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { resolve(dataUrl); return; }
+        const transforms: Record<number, [number, number, number, number, number, number]> = {
+          2: [-1, 0, 0, 1, w, 0],
+          3: [-1, 0, 0, -1, w, h],
+          4: [1, 0, 0, -1, 0, h],
+          5: [0, 1, 1, 0, 0, 0],
+          6: [0, 1, -1, 0, w, 0],
+          7: [0, -1, -1, 0, w, h],
+          8: [0, -1, 1, 0, 0, h],
+        };
+        if (transforms[orientation]) {
+          const [a, b, c, d, e, f] = transforms[orientation];
+          ctx.transform(a, b, c, d, e, f);
+        }
+        ctx.drawImage(img, 0, 0);
+        resolve(canvas.toDataURL('image/jpeg', 0.88));
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>, id: string, cropAddress?: string) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -641,24 +667,11 @@ export default function FarmVisitsView() {
 
     try {
       const pos: any = await new Promise((resolve, reject) =>
-        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000 })
+        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 6000 })
       );
       gpsCoords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy };
-
-      if (cropAddress) {
-        const farmCoords = await geocodeAddress(cropAddress);
-        if (farmCoords) {
-          const distKm = haversineKm(gpsCoords.latitude, gpsCoords.longitude, farmCoords.lat, farmCoords.lon);
-          if (distKm > GEOFENCE_RADIUS_KM) {
-            toast.error(`You are ${(distKm * 1000).toFixed(0)}m away from the farm. Must be within 500m to upload.`);
-            setUploadingPhoto(prev => ({ ...prev, [id]: false }));
-            e.target.value = '';
-            return;
-          }
-        }
-      }
     } catch {
-      toast('Location unavailable — geofence skipped.', { icon: '⚠️' });
+      // Location optional when uploading from gallery
     }
 
     try {
@@ -674,18 +687,27 @@ export default function FarmVisitsView() {
               ...prev,
               [id]: `${gpsCoords.latitude.toFixed(6)}, ${gpsCoords.longitude.toFixed(6)}${accText}`,
             }));
+          } else {
+            imageData = await normalizeImageToJpeg(imageData, orientation);
           }
+          setSelectedPhotoPreview(prev => ({ ...prev, [id]: imageData }));
           const uploadRes = await storageService.uploadBase64(imageData, 'visit');
-          setSelectedPhoto(prev => ({ ...prev, [id]: uploadRes.url }));
+          setSelectedPhoto(prev => ({ ...prev, [id]: uploadRes.url || imageData }));
           if (uploadRes.object_path || uploadRes.filename) {
             setSelectedPhotoPath(prev => ({ ...prev, [id]: uploadRes.object_path || uploadRes.filename }));
           }
           toast.success('Photo uploaded!');
-        } catch {
-          toast.error('Photo upload failed');
+        } catch (err: any) {
+          setSelectedPhotoPreview(prev => { const n = { ...prev }; delete n[id]; return n; });
+          toast.error(err?.message || 'Photo upload failed');
         } finally {
           setUploadingPhoto(prev => ({ ...prev, [id]: false }));
+          e.target.value = '';
         }
+      };
+      reader.onerror = () => {
+        setUploadingPhoto(prev => ({ ...prev, [id]: false }));
+        toast.error('Failed to read image file');
       };
       reader.readAsDataURL(file);
     } catch {
@@ -747,8 +769,9 @@ export default function FarmVisitsView() {
         // Location optional when capturing live photo
       }
 
+      setSelectedPhotoPreview(prev => ({ ...prev, [id]: imageData }));
       const uploadRes = await storageService.uploadBase64(imageData, 'visit');
-      setSelectedPhoto(prev => ({ ...prev, [id]: uploadRes.url }));
+      setSelectedPhoto(prev => ({ ...prev, [id]: uploadRes.url || imageData }));
       if (uploadRes.object_path || uploadRes.filename) {
         setSelectedPhotoPath(prev => ({ ...prev, [id]: uploadRes.object_path || uploadRes.filename }));
       }
@@ -762,7 +785,7 @@ export default function FarmVisitsView() {
   };
 
   const filtered = useMemo(() => {
-    return visits.filter((v: any) => {
+    const base = visits.filter((v: any) => {
       if (!dateFrom && !dateTo) return true;
       const rawDate = v.status === 'completed' ? (v.actual_date || v.scheduled_date) : v.scheduled_date;
       const visitDateStr = rawDate ? String(rawDate).slice(0, 10) : '';
@@ -771,7 +794,16 @@ export default function FarmVisitsView() {
       if (dateTo && visitDateStr > dateTo) return false;
       return true;
     });
-  }, [visits, dateFrom, dateTo]);
+    if (!focusId) return base;
+    const exact = base.filter((v: any) => String(v.id) === String(focusId));
+    return exact.length > 0 ? exact : base;
+  }, [visits, dateFrom, dateTo, focusId]);
+
+  useEffect(() => {
+    if (!focusId) return;
+    const match = visits.find((v: any) => String(v.id) === String(focusId));
+    if (match) setDetailVisit(match);
+  }, [focusId, visits]);
 
   const totalDisplayedAcres = useMemo(() => {
     return filtered.reduce((sum: number, v: any) => {
@@ -902,8 +934,8 @@ export default function FarmVisitsView() {
         ) : filtered.length === 0 ? (
           <div className="col-span-full text-center py-12 text-gray-400 space-y-2">
             <p>{t('no_visits_found')}</p>
-            {(search || filter !== 'all' || dateFrom || dateTo) && (
-              <button type="button" onClick={() => { setSearch(''); setFilter('all'); setDateFrom(''); setDateTo(''); resetPage(); }} className="text-xs font-semibold text-primary-600 hover:underline">
+            {(search || filter !== 'all' || dateFrom || dateTo || focusId) && (
+              <button type="button" onClick={() => { setSearch(''); setFilter('all'); setDateFrom(''); setDateTo(''); clearFocus(); resetPage(); }} className="text-xs font-semibold text-primary-600 hover:underline">
                 Clear filters
               </button>
             )}
@@ -1367,15 +1399,17 @@ export default function FarmVisitsView() {
                       </select>
                     </div>
                     <div>
-                      <label className="label text-xs">Verified Acres (Optional)</label>
+                      <label className="label text-xs">{t('verified_acres', 'Verified Acres (From Farmer)')}</label>
                       <input
-                        type="number"
-                        step="0.1"
-                        min="0.1"
-                        placeholder="e.g. 4.5"
-                        value={visitAcres[detailVisit.id] ?? ''}
-                        onChange={e => setVisitAcres(p => ({ ...p, [detailVisit.id]: e.target.value }))}
-                        className="input-field min-h-[42px] py-2 text-sm"
+                        type="text"
+                        readOnly
+                        disabled
+                        value={
+                          (detailVisit.verified_acres ?? detailVisit.crop_acres ?? detailVisit.farmer_acres ?? detailVisit.acres) != null
+                            ? `${detailVisit.verified_acres ?? detailVisit.crop_acres ?? detailVisit.farmer_acres ?? detailVisit.acres} ${t('acres_lower', 'acres')}`
+                            : t('not_specified', 'Not specified')
+                        }
+                        className="input-field min-h-[42px] py-2 text-sm bg-gray-100 text-gray-700 cursor-not-allowed"
                       />
                     </div>
                   </div>
@@ -1436,12 +1470,21 @@ export default function FarmVisitsView() {
                       <span className="text-xs text-blue-600 font-medium">Uploading photo...</span>
                     </div>
                   )}
-                  {selectedPhoto[detailVisit.id] && !uploadingPhoto[detailVisit.id] && (
-                    <div className="relative group cursor-pointer" onClick={() => setPreviewPhoto(selectedPhoto[detailVisit.id])}>
+                  {(selectedPhoto[detailVisit.id] || selectedPhotoPreview[detailVisit.id]) && !uploadingPhoto[detailVisit.id] && (
+                    <div
+                      className="relative group cursor-pointer"
+                      onClick={() => setPreviewPhoto(selectedPhotoPreview[detailVisit.id] || selectedPhoto[detailVisit.id])}
+                    >
                       <img
-                        src={selectedPhoto[detailVisit.id]}
+                        src={selectedPhotoPreview[detailVisit.id] || selectedPhoto[detailVisit.id]}
                         alt="New farm visit photo"
-                        className="h-32 w-full object-contain rounded-xl border border-gray-200 bg-gray-50"
+                        onError={(e) => {
+                          const img = e.currentTarget;
+                          if (selectedPhotoPreview[detailVisit.id] && img.src !== selectedPhotoPreview[detailVisit.id]) {
+                            img.src = selectedPhotoPreview[detailVisit.id];
+                          }
+                        }}
+                        className="h-36 w-full object-contain rounded-xl border border-gray-200 bg-gray-50"
                       />
                       <button
                         type="button"
@@ -1450,6 +1493,7 @@ export default function FarmVisitsView() {
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelectedPhoto(p => { const n = { ...p }; delete n[detailVisit.id]; return n; });
+                          setSelectedPhotoPreview(p => { const n = { ...p }; delete n[detailVisit.id]; return n; });
                           setSelectedPhotoPath(p => { const n = { ...p }; delete n[detailVisit.id]; return n; });
                           setSelectedPhotoLocation(p => { const n = { ...p }; delete n[detailVisit.id]; return n; });
                         }}

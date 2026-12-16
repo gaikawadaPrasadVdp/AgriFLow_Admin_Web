@@ -15,7 +15,7 @@ import AndroidNotificationBanner from './AndroidNotificationBanner';
 
 export default function NotificationCenter() {
   const { t } = useTranslation();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useState(false);
@@ -30,7 +30,7 @@ export default function NotificationCenter() {
   const { data: notifications = [] } = useQuery({
     queryKey: notifKey,
     queryFn: () => notificationService.getNotifications(user.id),
-    enabled: !!user?.id,
+    enabled: !authLoading && !!user?.id,
     refetchInterval: sseConnected ? false : 30_000,
     ...CACHE_TIMES.REALTIME
   });
@@ -38,7 +38,7 @@ export default function NotificationCenter() {
   const { data: serverUnreadCount } = useQuery({
     queryKey: unreadKey,
     queryFn: () => notificationService.getUnreadCount(),
-    enabled: !!user?.id,
+    enabled: !authLoading && !!user?.id,
     refetchInterval: sseConnected ? false : 30_000,
     ...CACHE_TIMES.REALTIME
   });
@@ -59,7 +59,7 @@ export default function NotificationCenter() {
   }, [notifications]);
 
   useEffect(() => {
-    if (!user?.id) return;
+    if (authLoading || !user?.id) return;
     let es = null;
     let cancelled = false;
 
@@ -252,6 +252,11 @@ export default function NotificationCenter() {
     const targetRoute = resolveNotificationRoute(notif);
     if (targetRoute) {
       setSelectedNotif(null);
+      const qIdx = targetRoute.indexOf('?');
+      const params = qIdx >= 0 ? new URLSearchParams(targetRoute.slice(qIdx + 1)) : new URLSearchParams();
+      window.dispatchEvent(new CustomEvent('agriflow:notification-navigate', {
+        detail: { id: params.get('id'), q: params.get('q') || '' },
+      }));
       router.push(targetRoute);
       return;
     }

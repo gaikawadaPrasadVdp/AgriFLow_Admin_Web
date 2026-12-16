@@ -409,8 +409,10 @@ export const adminService = {
     return await apiClient.patch(API_ENDPOINTS.SEEDS.BY_ID(seedId), cleanPayload);
   },
 
-  async deleteSeed(seedId) {
-    return await apiClient.delete(API_ENDPOINTS.SEEDS.BY_ID(seedId));
+  async deleteSeed(seedId, reason) {
+    return await apiClient.delete(API_ENDPOINTS.SEEDS.BY_ID(seedId), {
+      body: JSON.stringify({ reason: String(reason || '').trim() }),
+    });
   },
 
   // ─── SEED PURCHASES ───────────────────────────────────────────

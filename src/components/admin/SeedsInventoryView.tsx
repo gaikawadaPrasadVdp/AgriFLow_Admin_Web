@@ -5,9 +5,14 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import adminService from '@/services/adminService';
 import storageService from '@/services/storageService';
+import warehouseService from '@/services/warehouseService';
 import { useAuth } from '@/context/AuthContext';
 import { CACHE_TIMES } from '@/lib/queryConfig';
-import { Package, Plus, X, CheckCircle, Edit, Search, Trash2, ImagePlus, Camera, RefreshCw, Eye, Warehouse as WarehouseIcon, ChevronDown } from 'lucide-react';
+import {
+  Package, Plus, X, CheckCircle, Edit, Search, Trash2, ImagePlus, Camera,
+  RefreshCw, Eye, Warehouse as WarehouseIcon, ChevronDown, Phone, Mail,
+  MapPin, ExternalLink, Calendar, Info,
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 import validators from '@/utils/validators';
 import FieldError from '@/components/shared/FieldError';
@@ -119,8 +124,32 @@ export default function SeedsInventoryView() {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraBusy, setCameraBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteReasonError, setDeleteReasonError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [detailSeed, setDetailSeed] = useState<any>(null);
+  const [selectedWarehouseChip, setSelectedWarehouseChip] = useState<{ id: string; name?: string } | null>(null);
+  const {
+    data: warehouseDetail,
+    isLoading: warehouseDetailLoading,
+    isError: warehouseDetailError,
+    refetch: refetchWarehouseDetail,
+  } = useQuery<any>({
+    queryKey: ['warehouse-detail', selectedWarehouseChip?.id],
+    queryFn: () => warehouseService.getWarehouseById(selectedWarehouseChip!.id),
+    enabled: !!selectedWarehouseChip?.id,
+    staleTime: 60_000,
+  });
+
+  const openWarehouseDetail = (w: any) => {
+    const whId = String(w?.id || w?.warehouse_id || '').trim();
+    if (!whId) {
+      toast.error(t('warehouse_id_unavailable', 'Warehouse ID is unavailable'));
+      return;
+    }
+    setWarehousePopover(null);
+    setSelectedWarehouseChip({ id: whId, name: w?.name });
+  };
   const [warehousePickerOpen, setWarehousePickerOpen] = useState(false);
   const [warehouseSearch, setWarehouseSearch] = useState('');
   const [showAllWarehouses, setShowAllWarehouses] = useState(false);
@@ -367,11 +396,20 @@ export default function SeedsInventoryView() {
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
+    const trimmedReason = deleteReason.trim();
+    if (!trimmedReason) {
+      setDeleteReasonError(t('delete_reason_required', 'Please enter a reason before deleting this seed variety'));
+      toast.error(t('delete_reason_required', 'Please enter a reason before deleting this seed variety'));
+      return;
+    }
+    setDeleteReasonError(null);
     setDeleting(true);
     try {
-      await adminService.deleteSeed(deleteTarget.id);
+      await adminService.deleteSeed(deleteTarget.id, trimmedReason);
       toast.success(t('seed_deleted', 'Seed deleted successfully'));
       setDeleteTarget(null);
+      setDeleteReason('');
+      setDeleteReasonError(null);
       queryClient.invalidateQueries({ queryKey: ['admin-seeds'] });
       queryClient.invalidateQueries({ queryKey: ['public-seeds'] });
     } catch (err: any) {
@@ -1219,8 +1257,32 @@ export default function SeedsInventoryView() {
             : undefined
         }
         onConfirm={handleDelete}
-        onCancel={() => !deleting && setDeleteTarget(null)}
-      />
+        onCancel={() => {
+          if (!deleting) {
+            setDeleteTarget(null);
+            setDeleteReason('');
+            setDeleteReasonError(null);
+          }
+        }}
+      >
+        <div>
+          <label htmlFor="seed-delete-reason" className="label">
+            {t('deletion_reason', 'Deletion Reason')} *
+          </label>
+          <textarea
+            id="seed-delete-reason"
+            rows={2}
+            value={deleteReason}
+            onChange={(e) => {
+              setDeleteReason(e.target.value);
+              if (deleteReasonError && e.target.value.trim()) setDeleteReasonError(null);
+            }}
+            placeholder={t('deletion_reason_placeholder', 'e.g. Discontinued variety, out of season, duplicate entry...')}
+            className={`input-field resize-none ${deleteReasonError ? 'border-red-400 focus:ring-red-400' : ''}`}
+          />
+          <FieldError error={deleteReasonError} />
+        </div>
+      </ConfirmDialog>
 
       {/* Warehouses Popover (Desktop) & Sheet (Mobile) */}
       {warehousePopover && (
@@ -1262,9 +1324,15 @@ export default function SeedsInventoryView() {
             </div>
             <ul className="max-h-60 overflow-y-auto divide-y divide-gray-100 p-2 space-y-0.5">
               {warehousePopover.warehouses.map((w: any) => (
-                <li key={w.id || w.name} className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-gray-800 hover:bg-gray-50">
-                  <WarehouseIcon size={13} className="text-blue-600 shrink-0" />
-                  <span className="break-words">{w.name}</span>
+                <li key={w.id || w.name}>
+                  <button
+                    type="button"
+                    onClick={() => openWarehouseDetail(w)}
+                    className="w-full text-left flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-gray-800 hover:bg-blue-50 hover:text-blue-700 cursor-pointer transition-colors"
+                  >
+                    <WarehouseIcon size={13} className="text-blue-600 shrink-0" />
+                    <span className="break-words">{w.name || w.id}</span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -1401,7 +1469,16 @@ export default function SeedsInventoryView() {
                 {Array.isArray(detailSeed.warehouses) && detailSeed.warehouses.length > 0 ? (
                   <div className="max-h-40 overflow-y-auto flex flex-wrap gap-1.5">
                     {detailSeed.warehouses.map((w: any) => (
-                      <span key={w.id || w.name} className="badge-blue text-xs">{w.name}</span>
+                      <button
+                        key={w.id || w.warehouse_id || w.name}
+                        type="button"
+                        onClick={() => openWarehouseDetail(w)}
+                        className="badge-blue text-xs cursor-pointer hover:bg-blue-100 hover:border-blue-300 border border-transparent transition-colors inline-flex items-center gap-1"
+                        title={`View details for ${w.name || w.id}`}
+                      >
+                        <WarehouseIcon size={11} />
+                        <span>{w.name || w.id}</span>
+                      </button>
                     ))}
                   </div>
                 ) : (
@@ -1411,6 +1488,275 @@ export default function SeedsInventoryView() {
             </div>
             <div className="modal-footer">
               <button type="button" onClick={() => setDetailSeed(null)} className="btn-ghost">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Warehouse Details Modal */}
+      {selectedWarehouseChip && (
+        <div
+          className="modal-overlay items-start pt-4 sm:items-center sm:pt-0 z-[60]"
+          onClick={() => setSelectedWarehouseChip(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Warehouse details for ${warehouseDetail?.name || selectedWarehouseChip.name || selectedWarehouseChip.id}`}
+            onClick={(e) => e.stopPropagation()}
+            className="modal-content max-w-2xl w-full mx-3 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="modal-header">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center shrink-0">
+                  <WarehouseIcon size={20} className="text-blue-600" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="modal-title truncate">
+                      {warehouseDetail?.name || selectedWarehouseChip.name || 'Warehouse Details'}
+                    </h3>
+                    {warehouseDetail && (
+                      <span className={`badge text-[10px] ${warehouseDetail.is_active !== false ? 'badge-green' : 'badge-gray'}`}>
+                        {warehouseDetail.is_active !== false ? t('active', 'Active') : t('inactive', 'Inactive')}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-gray-500 font-mono truncate">ID: {selectedWarehouseChip.id}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedWarehouseChip(null)}
+                aria-label="Close warehouse details"
+                className="btn-icon"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="modal-body space-y-4">
+              {warehouseDetailLoading ? (
+                <div className="py-12 flex flex-col items-center justify-center gap-3 text-gray-500">
+                  <span className="w-8 h-8 border-2 border-primary-200 border-t-primary-600 rounded-full animate-spin" />
+                  <p className="text-xs font-medium">Loading warehouse details...</p>
+                </div>
+              ) : warehouseDetailError || !warehouseDetail ? (
+                <div className="py-8 text-center space-y-3">
+                  <p className="text-sm font-semibold text-red-600">Unable to load warehouse details.</p>
+                  <button type="button" onClick={() => refetchWarehouseDetail()} className="btn-primary text-xs">
+                    Retry
+                  </button>
+                </div>
+              ) : (() => {
+                const totalCap = Number(warehouseDetail.total_capacity_kg || 0);
+                const occupiedCap = Number(warehouseDetail.current_load_kg || 0);
+                const availableCap = Math.max(0, totalCap - occupiedCap);
+                const utilization = totalCap > 0 ? Math.min(100, (occupiedCap / totalCap) * 100) : 0;
+                const lat = warehouseDetail.latitude ?? warehouseDetail.lat;
+                const lng = warehouseDetail.longitude ?? warehouseDetail.lng;
+                const hasCoords = lat != null && lng != null && !isNaN(Number(lat)) && !isNaN(Number(lng));
+                const mapsQuery = hasCoords
+                  ? `${lat},${lng}`
+                  : [warehouseDetail.address, warehouseDetail.location, warehouseDetail.district, warehouseDetail.state].filter(Boolean).join(', ');
+                const mapsUrl = mapsQuery ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}` : null;
+
+                return (
+                  <div className="space-y-4 text-xs">
+                    {/* Basic Information */}
+                    <div className="p-4 rounded-xl bg-gray-50 border border-gray-100 space-y-2.5">
+                      <p className="font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                        <Info size={13} className="text-primary-600" /> Basic Information
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <span className="text-gray-400">Warehouse Name</span>
+                          <p className="font-semibold text-gray-900 mt-0.5">{warehouseDetail.name || 'Unavailable'}</p>
+                        </div>
+                        <div>
+                          <span className="text-gray-400">Warehouse ID</span>
+                          <p className="font-mono text-gray-800 mt-0.5 break-all">{warehouseDetail.id || selectedWarehouseChip.id}</p>
+                        </div>
+                        {warehouseDetail.code && (
+                          <div>
+                            <span className="text-gray-400">Warehouse Code</span>
+                            <p className="font-semibold text-gray-800 mt-0.5">{warehouseDetail.code}</p>
+                          </div>
+                        )}
+                        {warehouseDetail.type && (
+                          <div>
+                            <span className="text-gray-400">Warehouse Type</span>
+                            <p className="font-semibold text-gray-800 mt-0.5">{warehouseDetail.type}</p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Contact Information */}
+                    <div className="p-4 rounded-xl bg-gray-50 border border-gray-100 space-y-2.5">
+                      <p className="font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                        <Phone size={13} className="text-primary-600" /> Contact Information
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <span className="text-gray-400">Contact / Manager</span>
+                          <p className="font-semibold text-gray-900 mt-0.5">
+                            {warehouseDetail.manager_name || warehouseDetail.contact_person || 'Unavailable'}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-gray-400">Phone Number</span>
+                          {warehouseDetail.contact_number || warehouseDetail.phone ? (
+                            <p className="mt-0.5">
+                              <a
+                                href={`tel:${warehouseDetail.contact_number || warehouseDetail.phone}`}
+                                className="font-semibold text-primary-700 hover:underline inline-flex items-center gap-1"
+                              >
+                                <Phone size={12} /> {warehouseDetail.contact_number || warehouseDetail.phone}
+                              </a>
+                            </p>
+                          ) : (
+                            <p className="text-gray-400 italic mt-0.5">Unavailable</p>
+                          )}
+                        </div>
+                        {warehouseDetail.email && (
+                          <div>
+                            <span className="text-gray-400">Email Address</span>
+                            <p className="mt-0.5">
+                              <a
+                                href={`mailto:${warehouseDetail.email}`}
+                                className="font-semibold text-primary-700 hover:underline inline-flex items-center gap-1"
+                              >
+                                <Mail size={12} /> {warehouseDetail.email}
+                              </a>
+                            </p>
+                          </div>
+                        )}
+                        {warehouseDetail.alternate_contact && (
+                          <div>
+                            <span className="text-gray-400">Alternate Contact</span>
+                            <p className="font-semibold text-gray-800 mt-0.5">{warehouseDetail.alternate_contact}</p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Location Information */}
+                    <div className="p-4 rounded-xl bg-gray-50 border border-gray-100 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <p className="font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                          <MapPin size={13} className="text-primary-600" /> Location Information
+                        </p>
+                        {mapsUrl && (
+                          <a
+                            href={mapsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary-600 text-white font-semibold hover:bg-primary-700 transition-colors"
+                          >
+                            Open in Google Maps <ExternalLink size={11} />
+                          </a>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="sm:col-span-2">
+                          <span className="text-gray-400">Complete Address</span>
+                          <p className="font-semibold text-gray-900 mt-0.5">{warehouseDetail.address || 'Unavailable'}</p>
+                        </div>
+                        <div>
+                          <span className="text-gray-400">Village / Town / Location</span>
+                          <p className="font-semibold text-gray-800 mt-0.5">{warehouseDetail.village || warehouseDetail.location || 'Unavailable'}</p>
+                        </div>
+                        {warehouseDetail.mandal && (
+                          <div>
+                            <span className="text-gray-400">Mandal</span>
+                            <p className="font-semibold text-gray-800 mt-0.5">{warehouseDetail.mandal}</p>
+                          </div>
+                        )}
+                        {warehouseDetail.district && (
+                          <div>
+                            <span className="text-gray-400">District</span>
+                            <p className="font-semibold text-gray-800 mt-0.5">{warehouseDetail.district}</p>
+                          </div>
+                        )}
+                        {warehouseDetail.state && (
+                          <div>
+                            <span className="text-gray-400">State</span>
+                            <p className="font-semibold text-gray-800 mt-0.5">{warehouseDetail.state}</p>
+                          </div>
+                        )}
+                        {warehouseDetail.pincode && (
+                          <div>
+                            <span className="text-gray-400">PIN Code</span>
+                            <p className="font-semibold text-gray-800 mt-0.5">{warehouseDetail.pincode}</p>
+                          </div>
+                        )}
+                        {hasCoords && (
+                          <div>
+                            <span className="text-gray-400">GPS Coordinates</span>
+                            <p className="font-mono text-gray-800 mt-0.5">{lat}, {lng}</p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Storage Information */}
+                    <div className="p-4 rounded-xl bg-gray-50 border border-gray-100 space-y-3">
+                      <p className="font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                        <Package size={13} className="text-primary-600" /> Storage Information
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div className="p-2.5 rounded-lg bg-white border border-gray-100">
+                          <span className="text-gray-400 block">Total Capacity</span>
+                          <span className="font-bold text-gray-900 tabular-nums">{(totalCap / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })} Qtl</span>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-white border border-gray-100">
+                          <span className="text-gray-400 block">Occupied</span>
+                          <span className="font-bold text-amber-700 tabular-nums">{(occupiedCap / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })} Qtl</span>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-white border border-gray-100">
+                          <span className="text-gray-400 block">Available</span>
+                          <span className="font-bold text-emerald-700 tabular-nums">{(availableCap / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })} Qtl</span>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-white border border-gray-100">
+                          <span className="text-gray-400 block">Utilization</span>
+                          <span className="font-bold text-blue-700 tabular-nums">{utilization.toFixed(1)}%</span>
+                        </div>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-gray-200 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${utilization > 80 ? 'bg-red-500' : utilization > 60 ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                          style={{ width: `${utilization}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Additional Information */}
+                    {(warehouseDetail.created_at || warehouseDetail.updated_at || warehouseDetail.description) && (
+                      <div className="p-4 rounded-xl bg-gray-50 border border-gray-100 space-y-2">
+                        <p className="font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                          <Calendar size={13} className="text-primary-600" /> Additional Information
+                        </p>
+                        {warehouseDetail.description && (
+                          <p className="text-gray-700 whitespace-pre-wrap">{warehouseDetail.description}</p>
+                        )}
+                        <div className="flex flex-wrap gap-4 text-gray-500">
+                          {warehouseDetail.created_at && (
+                            <span>Created: <strong className="text-gray-800">{new Date(warehouseDetail.created_at).toLocaleDateString('en-IN')}</strong></span>
+                          )}
+                          {warehouseDetail.updated_at && (
+                            <span>Updated: <strong className="text-gray-800">{new Date(warehouseDetail.updated_at).toLocaleDateString('en-IN')}</strong></span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div className="modal-footer">
+              <button type="button" onClick={() => setSelectedWarehouseChip(null)} className="btn-ghost">Close</button>
             </div>
           </div>
         </div>
