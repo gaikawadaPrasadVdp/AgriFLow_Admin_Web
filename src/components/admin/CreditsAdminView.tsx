@@ -14,6 +14,8 @@ import { ListSkeleton, PaginationBar, SortableTh, TableSkeleton, ConfirmDialog, 
 import { SettlePaymentModal, type SettlePaymentPayload } from '@/components/shared/SettlePaymentModal';
 import { formatLocalizedDate, localizeName, translateStatus } from '@/lib/i18nLabels';
 import { usePagination } from '@/hooks/usePagination';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 function escapeHtml(val: unknown): string {
   return String(val ?? '')
@@ -250,18 +252,68 @@ export default function CreditsAdminView() {
   };
 
   const handleDownloadReceipt = (tx: any) => {
-    const html = buildInvoiceHtml(tx);
-    const invoiceNumber = getInvoiceNumber(tx);
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${invoiceNumber}.html`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    toast.success(`Downloaded ${invoiceNumber}`);
+    try {
+      const invoiceNumber = getInvoiceNumber(tx);
+      const doc = new jsPDF();
+      const customerName = tx?.farmer_name || 'Farmer';
+      const dateTimeStr = tx?.created_at
+        ? new Date(tx.created_at).toLocaleString('en-IN', {
+            day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+          })
+        : '-';
+      const directionLabel = tx?.direction === 'credit' ? 'Credit' : 'Debit';
+      const amountVal = `Rs. ${parseFloat(tx?.amount || 0).toLocaleString('en-IN')}`;
+
+      doc.setFillColor(22, 101, 52);
+      doc.rect(0, 0, 210, 28, 'F');
+      if (BRAND_LOGO_DATA_URI) {
+        try {
+          doc.addImage(BRAND_LOGO_DATA_URI, 'JPEG', 14, 5, 18, 18);
+        } catch {}
+      }
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(16);
+      doc.setFont('helvetica', 'bold');
+      doc.text(BRAND_NAME, 36, 14);
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'normal');
+      doc.text('Payment & Credit Receipt', 36, 20);
+
+      doc.setTextColor(17, 24, 39);
+      doc.setFontSize(11);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`Invoice: ${invoiceNumber}`, 14, 38);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.text(`Date & Time: ${dateTimeStr}`, 14, 45);
+      doc.text(`Category: ${formatCategory(tx?.reference_type)}`, 14, 51);
+      doc.text(`Farmer / Account: ${customerName}`, 115, 38);
+      doc.text(`Phone: ${tx?.phone || 'N/A'}`, 115, 45);
+      doc.text(`Status: ${String(tx?.status || 'pending').toUpperCase()}`, 115, 51);
+
+      autoTable(doc, {
+        startY: 60,
+        head: [['Description', 'Type', 'Amount']],
+        body: [[
+          String(tx?.description || formatCategory(tx?.reference_type)),
+          directionLabel,
+          amountVal,
+        ]],
+        styles: { fontSize: 10, cellPadding: 5 },
+        headStyles: { fillColor: [22, 163, 74], textColor: [255, 255, 255] },
+      });
+
+      const finalY = (doc as any).lastAutoTable?.finalY || 95;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(22, 101, 52);
+      doc.text(`Total Payment: ${amountVal}`, 196, finalY + 12, { align: 'right' });
+
+      doc.save(`${invoiceNumber}.pdf`);
+      toast.success(`Downloaded ${invoiceNumber}.pdf`);
+    } catch {
+      toast.error('Failed to download PDF receipt');
+    }
   };
 
   const handlePrintReceipt = (tx: any) => {
@@ -392,8 +444,24 @@ export default function CreditsAdminView() {
                       {tx.status}
                     </span>
                   </div>
-                  <div className="flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                     <span className="text-xs text-gray-400">{new Date(tx.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewInvoiceTx(tx)}
+                      aria-label={`Preview invoice ${getInvoiceNumber(tx)}`}
+                      className="p-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700"
+                    >
+                      <Eye size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadReceipt(tx)}
+                      aria-label={`Download PDF ${getInvoiceNumber(tx)}`}
+                      className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700"
+                    >
+                      <Download size={13} />
+                    </button>
                     {tx.status === 'pending' && (
                       <button
                         type="button"
@@ -421,7 +489,7 @@ export default function CreditsAdminView() {
                 <SortableTh label={t('type_label', 'Type')} column="direction" currentSort={sort} currentOrder={order} onSort={toggleSort} />
                 <SortableTh label={t('status', 'Status')} column="status" currentSort={sort} currentOrder={order} onSort={toggleSort} />
                 <th>{t('reason_description', 'Reason / Description')}</th>
-                <th></th>
+                <th>{t('actions_label', 'Actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -475,16 +543,36 @@ export default function CreditsAdminView() {
                       {tx.description || '-'}
                     </td>
                     <td onClick={(e) => e.stopPropagation()}>
-                      {tx.status === 'pending' && (
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setConfirmPayTx(tx)}
-                          disabled={payingId === tx.id}
-                          className="px-2.5 py-1 rounded-lg bg-green-600 text-white text-xs font-semibold hover:bg-green-700 disabled:opacity-50 flex items-center gap-1"
+                          onClick={() => setPreviewInvoiceTx(tx)}
+                          title={t('preview_label', 'Preview')}
+                          aria-label={`Preview invoice ${getInvoiceNumber(tx)}`}
+                          className="p-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 transition-colors"
                         >
-                          <CheckCircle size={12} /> {payingId === tx.id ? 'Saving...' : 'Mark Paid'}
+                          <Eye size={13} />
                         </button>
-                      )}
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadReceipt(tx)}
+                          title={t('download_pdf', 'Download PDF')}
+                          aria-label={`Download PDF ${getInvoiceNumber(tx)}`}
+                          className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 transition-colors"
+                        >
+                          <Download size={13} />
+                        </button>
+                        {tx.status === 'pending' && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmPayTx(tx)}
+                            disabled={payingId === tx.id}
+                            className="px-2.5 py-1 rounded-lg bg-green-600 text-white text-xs font-semibold hover:bg-green-700 disabled:opacity-50 flex items-center gap-1"
+                          >
+                            <CheckCircle size={12} /> {payingId === tx.id ? 'Saving...' : 'Mark Paid'}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))

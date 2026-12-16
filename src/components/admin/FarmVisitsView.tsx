@@ -312,14 +312,29 @@ export default function FarmVisitsView() {
   });
   const managers = Array.isArray(managersData) ? managersData : (managersData?.managers || []);
 
+  const hasDateFilter = Boolean(dateFrom || dateTo);
   const { data: visitsResult, isLoading: loading, isFetching, isError, refetch } = useQuery<any>({
-    queryKey: ['admin-visits', user?.id, user?.role, page, pageSize, filter, search, sort, order],
-    queryFn: () => managerService.getVisitsPaginated(user?.id, user?.role, { page, page_size: pageSize, status: filter, search, sort, order }),
+    queryKey: ['admin-visits', user?.id, user?.role, hasDateFilter ? 'all' : page, hasDateFilter ? 100 : pageSize, filter, search, sort, order],
+    queryFn: async () => {
+      if (!hasDateFilter) {
+        return await managerService.getVisitsPaginated(user?.id, user?.role, { page, page_size: pageSize, status: filter, search, sort, order });
+      }
+      const first = await managerService.getVisitsPaginated(user?.id, user?.role, { page: 1, page_size: 100, status: filter, search, sort, order });
+      const allItems = [...(first?.items || [])];
+      const totalPages = Math.min(first?.pagination?.total_pages || 1, 20);
+      for (let p = 2; p <= totalPages; p++) {
+        const next = await managerService.getVisitsPaginated(user?.id, user?.role, { page: p, page_size: 100, status: filter, search, sort, order });
+        if (Array.isArray(next?.items)) allItems.push(...next.items);
+      }
+      return {
+        items: allItems,
+        pagination: { page: 1, page_size: allItems.length || pageSize, total: allItems.length, total_pages: 1 },
+      };
+    },
     enabled: !!user?.id,
     placeholderData: keepPreviousData,
   });
   const visits = visitsResult?.items || [];
-  const pagination = visitsResult?.pagination || { page, page_size: pageSize, total: visits.length, total_pages: 1 };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -784,20 +799,42 @@ export default function FarmVisitsView() {
     }
   };
 
-  const filtered = useMemo(() => {
+  const allDateFiltered = useMemo(() => {
     const base = visits.filter((v: any) => {
       if (!dateFrom && !dateTo) return true;
-      const rawDate = v.status === 'completed' ? (v.actual_date || v.scheduled_date) : v.scheduled_date;
-      const visitDateStr = rawDate ? String(rawDate).slice(0, 10) : '';
-      if (!visitDateStr) return false;
-      if (dateFrom && visitDateStr < dateFrom) return false;
-      if (dateTo && visitDateStr > dateTo) return false;
-      return true;
+      const candidates = [
+        rescheduledDates[v.id],
+        v.scheduled_date,
+        v.actual_date,
+      ]
+        .filter(Boolean)
+        .map((d) => String(d).slice(0, 10));
+      if (candidates.length === 0) return false;
+      return candidates.some((visitDateStr) => {
+        if (dateFrom && visitDateStr < dateFrom) return false;
+        if (dateTo && visitDateStr > dateTo) return false;
+        return true;
+      });
     });
     if (!focusId) return base;
     const exact = base.filter((v: any) => String(v.id) === String(focusId));
     return exact.length > 0 ? exact : base;
-  }, [visits, dateFrom, dateTo, focusId]);
+  }, [visits, dateFrom, dateTo, focusId, rescheduledDates]);
+
+  const filtered = useMemo(() => {
+    if (!hasDateFilter) return allDateFiltered;
+    const start = (page - 1) * pageSize;
+    return allDateFiltered.slice(start, start + pageSize);
+  }, [allDateFiltered, hasDateFilter, page, pageSize]);
+
+  const pagination = hasDateFilter
+    ? {
+        page,
+        page_size: pageSize,
+        total: allDateFiltered.length,
+        total_pages: Math.max(1, Math.ceil(allDateFiltered.length / pageSize)),
+      }
+    : (visitsResult?.pagination || { page, page_size: pageSize, total: visits.length, total_pages: 1 });
 
   useEffect(() => {
     if (!focusId) return;
@@ -806,11 +843,11 @@ export default function FarmVisitsView() {
   }, [focusId, visits]);
 
   const totalDisplayedAcres = useMemo(() => {
-    return filtered.reduce((sum: number, v: any) => {
-      const acres = parseFloat(v.verified_acres ?? v.crop_acres ?? v.acres ?? 0);
+    return allDateFiltered.reduce((sum: number, v: any) => {
+      const acres = parseFloat(v.verified_acres ?? v.crop_acres ?? v.farmer_acres ?? v.acres ?? 0);
       return sum + (isNaN(acres) ? 0 : acres);
     }, 0);
-  }, [filtered]);
+  }, [allDateFiltered]);
 
   const statusBadge = (s: string) =>
     ({ scheduled: 'badge-blue', pending_review: 'badge-yellow', pending: 'badge-yellow', completed: 'badge-green', cancelled: 'badge-red' }[s] || 'badge-gray');
@@ -894,7 +931,7 @@ export default function FarmVisitsView() {
               type="date"
               aria-label="From date"
               value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
+              onChange={(e) => { setDateFrom(e.target.value); resetPage(); }}
               className="bg-transparent text-gray-700 focus:outline-none text-xs"
             />
             <span className="text-gray-400">to</span>
@@ -902,13 +939,13 @@ export default function FarmVisitsView() {
               type="date"
               aria-label="To date"
               value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
+              onChange={(e) => { setDateTo(e.target.value); resetPage(); }}
               className="bg-transparent text-gray-700 focus:outline-none text-xs"
             />
             {(dateFrom || dateTo) && (
               <button
                 type="button"
-                onClick={() => { setDateFrom(''); setDateTo(''); }}
+                onClick={() => { setDateFrom(''); setDateTo(''); resetPage(); }}
                 aria-label="Clear custom date range"
                 className="text-gray-400 hover:text-gray-600 ml-0.5"
               >
