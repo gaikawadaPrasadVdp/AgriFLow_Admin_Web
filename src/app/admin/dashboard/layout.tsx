@@ -6,7 +6,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/context/AuthContext';
 import {
-  LayoutDashboard, Users, UserCheck, LogOut, Menu, X, Globe,
+  LayoutDashboard, Users, UserCheck, LogOut, Globe,
   Package, Warehouse, Calendar, MapPin, BarChart2, TrendingUp, Wheat, FileText, User, ShoppingBag, Settings, Receipt, CreditCard
 } from 'lucide-react';
 import NotificationCenter from '@/components/shared/NotificationCenter';
@@ -14,6 +14,7 @@ import LiveMarketRatesWidget from '@/components/shared/LiveMarketRatesWidget';
 import LoadingSpinner from '@/components/shared/LoadingSpinner';
 import BreadcrumbBar from '@/components/shared/BreadcrumbBar';
 import SignOutConfirmModal from '@/components/shared/SignOutConfirmModal';
+import SidebarToggleButton from '@/components/shared/SidebarToggleButton';
 import { useBackSignOutGuard } from '@/hooks/useBackSignOutGuard';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { BRAND_NAME } from '@/utils/brandLogo';
@@ -237,17 +238,7 @@ export default function SuperAdminDashboardLayout({
 
       <div className="flex-1 flex flex-col overflow-hidden min-w-0 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
         <header className="bg-white border-b border-gray-200 px-4 sm:px-6 py-3 flex items-center gap-3 shadow-sm z-30 flex-shrink-0">
-          <Tooltip content={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'} position="bottom">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(v => !v)}
-              aria-label={sidebarOpen ? 'Collapse sidebar navigation' : 'Expand sidebar navigation'}
-              aria-expanded={sidebarOpen}
-              className="btn-icon flex-shrink-0 flex"
-            >
-              {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
-            </button>
-          </Tooltip>
+          <SidebarToggleButton isOpen={sidebarOpen} onToggle={() => setSidebarOpen(v => !v)} />
           
           {/* Mobile Logo */}
           <div className="md:hidden flex items-center gap-2 flex-1 min-w-0">
