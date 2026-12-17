@@ -52,7 +52,7 @@ export default function SignOutConfirmModal({
           >
             {t(
               'sign_out_confirm_desc',
-              'Do you really want to leave AgriFlow? You will be signed out of your current account and redirected to the Login page.'
+              'You have clicked Back three times. Do you want to sign out of your AgriFlow account?'
             )}
           </p>
         </div>

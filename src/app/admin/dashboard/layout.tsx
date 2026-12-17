@@ -131,6 +131,7 @@ export default function SuperAdminDashboardLayout({
     confirmSignOut,
   } = useBackSignOutGuard({
     enabled: !loading && !!user && user.role === 'super_admin',
+    userId: user?.id,
     onLogout: logout,
   });
 

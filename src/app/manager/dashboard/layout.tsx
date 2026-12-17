@@ -192,6 +192,7 @@ export default function ManagerDashboardLayout({
     confirmSignOut,
   } = useBackSignOutGuard({
     enabled: !loading && !!user && ['manager', 'admin', 'super_admin'].includes(user.role) && !isRestrictedForManager,
+    userId: user?.id,
     onLogout: logout,
   });
 

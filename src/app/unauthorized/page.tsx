@@ -16,6 +16,7 @@ export default function UnauthorizedPage() {
     confirmSignOut,
   } = useBackSignOutGuard({
     enabled: !!user,
+    userId: user?.id,
     onLogout: logout,
   });
 
