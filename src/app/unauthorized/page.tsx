@@ -3,9 +3,21 @@
 import Link from 'next/link';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import SignOutConfirmModal from '@/components/shared/SignOutConfirmModal';
+import { useBackSignOutGuard } from '@/hooks/useBackSignOutGuard';
 
 export default function UnauthorizedPage() {
   const { user, logout } = useAuth();
+  const {
+    showSignOutModal,
+    signingOut,
+    openSignOutModal,
+    cancelSignOut,
+    confirmSignOut,
+  } = useBackSignOutGuard({
+    enabled: !!user,
+    onLogout: logout,
+  });
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
@@ -31,11 +43,17 @@ export default function UnauthorizedPage() {
           </Link>
         )}
         {user && (
-          <button onClick={() => logout()} className="btn-secondary">
+          <button type="button" onClick={openSignOutModal} className="btn-secondary">
             Sign Out
           </button>
         )}
       </div>
+      <SignOutConfirmModal
+        isOpen={showSignOutModal}
+        loading={signingOut}
+        onCancel={cancelSignOut}
+        onConfirm={confirmSignOut}
+      />
     </div>
   );
 }

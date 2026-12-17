@@ -13,6 +13,8 @@ import NotificationCenter from '@/components/shared/NotificationCenter';
 import LiveMarketRatesWidget from '@/components/shared/LiveMarketRatesWidget';
 import LoadingSpinner from '@/components/shared/LoadingSpinner';
 import BreadcrumbBar from '@/components/shared/BreadcrumbBar';
+import SignOutConfirmModal from '@/components/shared/SignOutConfirmModal';
+import { useBackSignOutGuard } from '@/hooks/useBackSignOutGuard';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { BRAND_NAME } from '@/utils/brandLogo';
 
@@ -121,9 +123,19 @@ export default function SuperAdminDashboardLayout({
     setShowLang(false);
   };
 
-  const handleLogout = async () => {
-    await logout();
-    router.replace('/login');
+  const {
+    showSignOutModal,
+    signingOut,
+    openSignOutModal,
+    cancelSignOut,
+    confirmSignOut,
+  } = useBackSignOutGuard({
+    enabled: !loading && !!user && user.role === 'super_admin',
+    onLogout: logout,
+  });
+
+  const handleLogout = () => {
+    openSignOutModal();
   };
 
   if (loading) {
@@ -307,6 +319,12 @@ export default function SuperAdminDashboardLayout({
           })}
       </nav>
       <LiveMarketRatesWidget />
+      <SignOutConfirmModal
+        isOpen={showSignOutModal}
+        loading={signingOut}
+        onCancel={cancelSignOut}
+        onConfirm={confirmSignOut}
+      />
     </div>
   );
 }

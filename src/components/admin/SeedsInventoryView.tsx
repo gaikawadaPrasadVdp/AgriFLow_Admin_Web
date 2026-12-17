@@ -550,7 +550,7 @@ export default function SeedsInventoryView() {
     const isOpen = gradesPopover?.seedId === s.id;
     return (
       <div className="inline-flex items-center gap-1 whitespace-nowrap">
-        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold tabular-nums">
+        <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold tabular-nums">
           G{first.key}: ₹{first.price}
         </span>
         {remaining > 0 && (
@@ -573,7 +573,7 @@ export default function SeedsInventoryView() {
             aria-expanded={isOpen}
             aria-haspopup="dialog"
             aria-label={`View all ${entries.length} grade prices for ${s.name}`}
-            className="inline-flex items-center px-2 py-0.5 rounded-md bg-gray-100 hover:bg-emerald-100 text-gray-700 hover:text-emerald-800 text-[11px] font-semibold transition-colors"
+            className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-gray-100 hover:bg-emerald-100 text-gray-700 hover:text-emerald-800 text-[11px] font-semibold transition-colors"
           >
             +{remaining} {t('more_label', 'more')}
           </button>
@@ -591,10 +591,10 @@ export default function SeedsInventoryView() {
     const remaining = list.length - 1;
     const isOpen = warehousePopover?.seedId === s.id;
     return (
-      <div className="inline-flex items-center gap-1.5 max-w-full whitespace-nowrap">
+      <div className="inline-flex items-center gap-1 max-w-full whitespace-nowrap">
         <span
           title={first.name}
-          className="inline-block max-w-[96px] truncate px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200/70 text-[11px] font-semibold"
+          className="inline-block max-w-[72px] truncate px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200/70 text-[11px] font-semibold"
         >
           {first.name}
         </span>
@@ -718,15 +718,15 @@ export default function SeedsInventoryView() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-gray-50/90 border-b border-gray-200 text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                <SortableTh label={t("seed_name")} column="name" currentSort={sort} currentOrder={order} onSort={toggleSort} className="px-3 py-3 min-w-[165px] max-w-[200px]" />
-                <th className="px-2.5 py-3 whitespace-nowrap max-w-[96px]">{t("variety")}</th>
-                <SortableTh label={t("price_per_kg")} column="price_per_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-2.5 py-3 text-right whitespace-nowrap" />
-                <th className="px-2.5 py-3 whitespace-nowrap">{t('grades', 'Grades')}</th>
-                <SortableTh label={t("stock_qtl", "Stock (Qtl)")} column="stock_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-2.5 py-3 text-right whitespace-nowrap" />
-                <SortableTh label={t("on_hold", "On Hold")} column="on_hold_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-2.5 py-3 text-right whitespace-nowrap" />
-                <th className="px-2.5 py-3 whitespace-nowrap">{t("warehouse", "Warehouse")}</th>
-                <SortableTh label={t("status")} column="is_active" currentSort={sort} currentOrder={order} onSort={toggleSort} className="px-2.5 py-3 whitespace-nowrap" />
-                <th className="px-3 py-3 text-right whitespace-nowrap">{t("actions")}</th>
+                <SortableTh label={t("seed_name")} column="name" currentSort={sort} currentOrder={order} onSort={toggleSort} className="pl-3 pr-2 py-2.5 min-w-[130px] max-w-[165px]" />
+                <th className="px-2 py-2.5 whitespace-nowrap max-w-[76px]">{t("variety")}</th>
+                <SortableTh label={t("price_per_kg")} column="price_per_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-2 py-2.5 text-right whitespace-nowrap" />
+                <th className="px-2 py-2.5 whitespace-nowrap">{t('grades', 'Grades')}</th>
+                <SortableTh label={t("stock_qtl", "Stock (Qtl)")} column="stock_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-2 py-2.5 text-right whitespace-nowrap" />
+                <SortableTh label={t("on_hold", "On Hold")} column="on_hold_kg" currentSort={sort} currentOrder={order} onSort={toggleSort} alignRight className="px-2 py-2.5 text-right whitespace-nowrap" />
+                <th className="px-2 py-2.5 whitespace-nowrap">{t("warehouse", "Warehouse")}</th>
+                <SortableTh label={t("status")} column="is_active" currentSort={sort} currentOrder={order} onSort={toggleSort} className="px-2 py-2.5 whitespace-nowrap" />
+                <th className="sticky right-0 bg-gray-50/95 pl-2 pr-3 py-2.5 text-right whitespace-nowrap shadow-[-4px_0_8px_-6px_rgba(0,0,0,0.08)]">{t("actions")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -744,16 +744,16 @@ export default function SeedsInventoryView() {
                   </tr>
                 )
                   : paginateArray(sortedSeeds, page, pageSize).items.map((s: any) => (
-                    <tr key={s.id} className="hover:bg-gray-50/70 transition-colors">
-                      <td className="px-3 py-2.5 align-middle max-w-[200px]">
+                    <tr key={s.id} className="group hover:bg-gray-50/70 transition-colors">
+                      <td className="pl-3 pr-2 py-2.5 align-middle max-w-[165px]">
                         <button
                           type="button"
                           onClick={() => setDetailSeed(s)}
-                          className="flex items-center gap-2.5 min-w-0 w-full text-left group"
+                          className="flex items-center gap-2 min-w-0 w-full text-left group"
                         >
                           <SeedThumb key={s.image_url || s.photo_url || s.image_path || 'no-img'} src={s.image_url || s.photo_url || s.image_path} name={s.name} />
                           <div className="min-w-0">
-                            <p className="font-semibold text-gray-800 truncate group-hover:text-primary-700" title={s.name}>
+                            <p className="font-semibold text-sm text-gray-800 truncate group-hover:text-primary-700" title={s.name}>
                               {s.name}
                             </p>
                             {s.crop_type && (
@@ -767,12 +767,12 @@ export default function SeedsInventoryView() {
                           </div>
                         </button>
                       </td>
-                      <td className="px-2.5 py-2.5 align-middle text-sm text-gray-700 max-w-[96px] truncate" title={s.variety || '-'}>{s.variety || '-'}</td>
-                      <td className="px-2.5 py-2.5 align-middle text-right font-bold text-agro-green tabular-nums whitespace-nowrap">
+                      <td className="px-2 py-2.5 align-middle text-xs sm:text-sm text-gray-700 max-w-[76px] truncate" title={s.variety || '-'}>{s.variety || '-'}</td>
+                      <td className="px-2 py-2.5 align-middle text-right text-xs sm:text-sm font-bold text-agro-green tabular-nums whitespace-nowrap">
                         ₹{Number(s.price_per_kg || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
                       </td>
-                      <td className="px-2.5 py-2.5 align-middle whitespace-nowrap">{renderCompactGrades(s)}</td>
-                      <td className="px-2.5 py-2.5 align-middle text-right tabular-nums whitespace-nowrap">
+                      <td className="px-2 py-2.5 align-middle whitespace-nowrap">{renderCompactGrades(s)}</td>
+                      <td className="px-2 py-2.5 align-middle text-right text-xs sm:text-sm tabular-nums whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1">
                           <span className={s.stock_kg < 500 ? 'text-red-500 font-bold' : 'text-gray-800 font-medium'}>
                             {(s.stock_kg / 100).toLocaleString('en-IN')}
@@ -780,15 +780,15 @@ export default function SeedsInventoryView() {
                           {s.stock_kg < 500 && <span className="text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded uppercase font-semibold">{t("low")}</span>}
                         </div>
                       </td>
-                      <td className="px-2.5 py-2.5 align-middle text-right tabular-nums whitespace-nowrap">
+                      <td className="px-2 py-2.5 align-middle text-right text-xs sm:text-sm tabular-nums whitespace-nowrap">
                         <span className="font-semibold text-amber-600">{((s.on_hold_kg || 0) / 100).toLocaleString('en-IN')} {t('qtl', 'Qtl')}</span>
                       </td>
-                      <td className="px-2.5 py-2.5 align-middle whitespace-nowrap">{renderCompactWarehouses(s)}</td>
-                      <td className="px-2.5 py-2.5 align-middle whitespace-nowrap">
+                      <td className="px-2 py-2.5 align-middle whitespace-nowrap">{renderCompactWarehouses(s)}</td>
+                      <td className="px-2 py-2.5 align-middle whitespace-nowrap">
                         <span className={`badge text-[11px] px-2 py-0.5 ${s.is_active ? 'badge-green' : 'badge-gray'}`}>{s.is_active ? t('active') : t('inactive')}</span>
                       </td>
-                      <td className="px-3 py-2.5 align-middle text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1.5">
+                      <td className="sticky right-0 bg-white group-hover:bg-gray-50 pl-2 pr-3 py-2.5 align-middle text-right whitespace-nowrap shadow-[-4px_0_8px_-6px_rgba(0,0,0,0.08)]">
+                        <div className="inline-flex items-center justify-end gap-1">
                           <Tooltip content="View details" position="top">
                             <button type="button" onClick={() => setDetailSeed(s)} aria-label={`View ${s.name}`} className="p-1.5 rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200"><Eye size={14} /></button>
                           </Tooltip>
